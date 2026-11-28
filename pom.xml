@@ -5,7 +5,7 @@
     <modelVersion>4.0.0</modelVersion>
     <groupId>io.pclnt</groupId>
     <artifactId>pcl-nt</artifactId>
-    <version>0.0.1-Alpha1.5</version>
+    <version>0.0.1-Alpha.2</version>
     <name>PCL-NT</name>
     <description>Plain Craft Launcher - New Technology</description>
 
