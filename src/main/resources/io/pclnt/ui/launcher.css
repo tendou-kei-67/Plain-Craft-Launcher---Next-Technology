@@ -16,7 +16,7 @@
     -blue: #087bea;
     -outline: #0663cf;
     -panel: #fdfeff;
-    -card: #fcfdff;
+    -card: #fdfdfe;
     -field: #fcfcfe;
     -line: #7badf6;
     -hover: #e9f3ff;
@@ -24,6 +24,9 @@
     -title-start: #106ac4;
     -title-center: #1277dd;
     -title-end: #106ac6;
+    -extra-base: #1370f3;
+    -extra-hover: #4890f5;
+    -extra-ink: #eaf2fe;
     -home-start: #dde1fa;
     -home-center: #d4e5f6;
     -home-end: #cce9f5;
@@ -39,7 +42,7 @@
     -blue: #9acbff;
     -outline: #81b5f4;
     -panel: #2e2e2e;
-    -card: #292929;
+    -card: #303132;
     -field: #222222;
     -line: #5e89b9;
     -hover: #294664;
@@ -97,7 +100,6 @@
     -fx-min-height: 48px;
     -fx-pref-height: 48px;
     -fx-max-height: 48px;
-    -fx-padding: 0 12px 0 18px;
     -fx-background-color: linear-gradient(to right, -title-start, -title-center 50%, -title-end);
 }
 .launcher:dark .title-bar { -fx-background-color: -title-center; }
@@ -298,6 +300,10 @@
 }
 .side-tab:selected { -fx-background-color: -pressed; -fx-text-fill: -outline; }
 .pcl-sidebar { -fx-padding: 12px 0; -fx-spacing: 0; }
+.instance-settings-sidebar { -fx-min-width: 150px; -fx-pref-width: 150px; }
+.instance-settings-sidebar .pcl-sidebar { -fx-min-width: 0; -fx-pref-width: 150px; -fx-padding: 12px 0 0; }
+.instance-settings-sidebar .instance-sidebar-heading { -fx-padding: 6px 5px 4px 13px; -fx-opacity: .6; -fx-font-size: 12px; }
+.instance-settings-sidebar .pcl-side-button { -fx-padding: 0 8px 0 11px; -fx-graphic-text-gap: 8px; }
 .pcl-side-item { -fx-min-height: 36px; -fx-pref-height: 36px; -fx-max-height: 36px; }
 .pcl-side-highlight { -fx-border-color: #d5e6fd; }
 .pcl-side-marker { -fx-background-color: #1370f3; -fx-background-radius: 2px; }
@@ -371,14 +377,9 @@
     -fx-min-height: 28px;
     -fx-padding: 4px 12px;
 }
-.pcl-dialog-button.outline-button.pcl-dialog-danger {
-    -fx-border-color: #ff4c4c;
-    -fx-text-fill: #ff4c4c;
-}
-.pcl-dialog-button.outline-button.pcl-dialog-danger:hover { -fx-background-color: rgba(255,76,76,.12); }
 .help-search { -fx-min-height: 32px; -fx-padding: 0 10px; }
 .help-search:focused { -fx-border-color: -blue; }
-.pcl-card { -fx-background-color: rgba(255,255,255,0.96); -fx-background-radius: 5px; }
+.pcl-card { -fx-background-color: -card; -fx-background-radius: 5px; }
 .launcher:dark .pcl-card { -fx-background-color: -card; }
 .launcher:dark .pcl-side-highlight { -fx-border-color: -line; }
 .launcher:dark .pcl-side-marker { -fx-background-color: -blue; }
@@ -399,9 +400,111 @@
 }
 .pcl-card-toggle:focus-visible { -fx-border-color: -line; }
 .pcl-card-body { -fx-padding: 0 18px 18px 20px; }
+.pcl-card-body.toolbox-actions { -fx-padding: 0 21px 20px 25px; }
+.pcl-card-body.toolbox-download-body { -fx-padding: 0 25px 20px; }
+.toolbox-download-body .account-input:download-invalid { -fx-border-color: #ff4c4c; }
+.pcl-card-body.background-settings-body { -fx-padding: 0 25px 20px; }
+.pcl-card-body.background-music-body { -fx-padding: 0 25px 20px; }
+#featureHideCard .pcl-card-body { -fx-padding: 0 15px 15px 25px; }
+.background-settings-body .settings-field-label { -fx-min-width: 109px; }
 .datapack-selection .pcl-card-body { -fx-padding: 8px 12px; }
 .datapack-row { -fx-padding: 1px 4px; -fx-background-radius: 5px; }
 .datapack-row:hover, .datapack-row:focus-within { -fx-background-color: -hover; }
+.instance-resources-scroll .section-content { -fx-padding: 25px; }
+.instance-resource-search-card .pcl-card-body { -fx-padding: 0; }
+.instance-export-scroll .section-content { -fx-padding: 25px 25px 82px; }
+.instance-export-fields.pcl-card-body { -fx-padding: 15px 24px; }
+.instance-export-fields .text-field { -fx-min-height: 28px; -fx-pref-height: 28px; }
+.instance-export-fields .label { -fx-wrap-text: false; }
+.instance-export-list.pcl-card-body { -fx-padding: 11px 22px 16px; }
+.instance-export-title { -fx-font-weight: bold; -fx-text-fill: -outline; -fx-padding: 0 0 4px; }
+.instance-export-check { -fx-min-height: 26px; -fx-pref-height: 26px; -fx-graphic-text-gap: 7px; }
+.instance-export-description { -fx-text-fill: -muted; }
+.instance-export-advanced.pcl-card-body { -fx-padding: 0 22px 18px; }
+.instance-export-actions > .outline-button { -fx-min-width: 140px; }
+.instance-setting-hint-red { -fx-background-color: #ffeded; -fx-border-color: #b52626; }
+.instance-setting-hint-red .label { -fx-text-fill: #9c2525; }
+.launcher:dark .instance-setting-hint-red { -fx-background-color: #482428; -fx-border-color: #ff9a9a; }
+.launcher:dark .instance-setting-hint-red .label { -fx-text-fill: #ffb2b2; }
+.instance-export-start.button {
+    -fx-min-width: 136px;
+    -fx-min-height: 42px;
+    -fx-padding: 0 19px;
+    -fx-background-color: -blue;
+    -fx-background-radius: 21px;
+    -fx-border-color: transparent;
+    -fx-border-radius: 21px;
+    -fx-text-fill: white;
+    -fx-font-weight: bold;
+    -fx-graphic-text-gap: 9px;
+    -fx-effect: dropshadow(gaussian, #00000033, 7, 0, 0, 2);
+}
+.instance-export-start.button:hover { -fx-background-color: derive(-blue, 13%); }
+.instance-export-start.button:pressed { -fx-background-color: derive(-blue, -12%); }
+.launcher:dark .instance-export-start.button { -fx-text-fill: #0d243b; }
+.instance-resource-search { -fx-min-height: 40px; -fx-pref-height: 40px; -fx-max-height: 40px; }
+.instance-resource-search-input.text-field, .launcher:dark .instance-resource-search-input.text-field {
+    -fx-background-color: transparent; -fx-border-color: transparent;
+    -fx-padding: 0 40px 0 38px; -fx-font-size: 13.5px; -fx-text-fill: -ink;
+}
+.instance-resource-search-icon { -fx-text-fill: -ink; }
+.instance-resource-search-prompt { -fx-font-size: 13.5px; -fx-text-fill: -muted; }
+.instance-resource-tools.pcl-card-body { -fx-padding: 15px; }
+.instance-resource-manage-button.button {
+    -fx-min-height: 31px; -fx-pref-height: 31px; -fx-max-height: 31px; -fx-padding: 0 13px;
+}
+.instance-resource-list-card { -fx-min-height: 55px; }
+.instance-resource-list-body.pcl-card-body { -fx-padding: 13px 0 22px; }
+.instance-resource-list-heading { -fx-padding: 0 15px 0 17px; -fx-min-height: 28px; }
+.instance-resource-filters { -fx-alignment: center-left; -fx-min-height: 28px; }
+.instance-resource-filter.toggle-button {
+    -fx-min-height: 27px; -fx-pref-height: 27px; -fx-max-height: 27px;
+    -fx-padding: 0 8px 0 10px; -fx-background-radius: 13.5px; -fx-border-radius: 13.5px;
+    -fx-background-color: transparent; -fx-text-fill: -blue;
+}
+.instance-resource-filter.toggle-button:hover { -fx-background-color: -hover; }
+.instance-resource-filter.toggle-button:selected { -fx-background-color: -extra-base; -fx-text-fill: white; }
+.instance-resource-filter.toggle-button:focused { -fx-border-color: -line; }
+.instance-resource-sort.menu-button {
+    -fx-min-height: 27px; -fx-pref-height: 27px; -fx-max-height: 27px;
+    -fx-background-color: transparent; -fx-background-radius: 13.5px;
+    -fx-padding: 0 10px 0 7px; -fx-border-color: transparent; -fx-border-radius: 13.5px;
+}
+.instance-resource-sort.menu-button > .label { -fx-padding: 0; -fx-text-fill: -blue; -fx-graphic-text-gap: 8px; }
+.instance-resource-sort.menu-button > .arrow-button { -fx-padding: 0; }
+.instance-resource-sort.menu-button > .arrow-button > .arrow { -fx-padding: 0; -fx-background-color: transparent; }
+.instance-resource-sort.menu-button:hover, .instance-resource-sort.menu-button:showing { -fx-background-color: -hover; }
+.instance-resource-sort.menu-button:focused { -fx-border-color: -line; }
+.instance-resource-rows { -fx-padding: 0 18px 0 20px; }
+.instance-resource-row { -fx-background-color: transparent; }
+.instance-resource-row-backdrop { -fx-background-color: -hover; -fx-background-radius: 3px; }
+.instance-resource-row:pressed .instance-resource-row-backdrop { -fx-background-color: -pressed; }
+.instance-resource-marker { -fx-background-color: -extra-base; -fx-background-radius: 2px; }
+.launcher:sky-blue .instance-resource-filter.toggle-button:selected,
+.launcher:sky-blue .instance-resource-marker { -fx-background-color: #00bbff; }
+.instance-resource-name { -fx-font-size: 14px; -fx-text-fill: -ink; }
+.instance-resource-row:selected .instance-resource-name { -fx-text-fill: -blue; }
+.instance-resource-name.instance-resource-inactive > .text { -fx-strikethrough: true; }
+.instance-resource-row-title { -fx-min-height: 20px; -fx-pref-height: 20px; -fx-max-height: 20px; }
+.instance-resource-row-detail { -fx-min-height: 18px; -fx-pref-height: 18px; -fx-max-height: 18px; }
+.instance-resource-version, .instance-resource-description { -fx-font-size: 12px; -fx-text-fill: -muted; }
+.instance-resource-version { -fx-opacity: .65; }
+.instance-resource-tag { -fx-font-size: 11px; -fx-padding: 1px 3px; -fx-background-color: rgba(0,0,0,.05); -fx-background-radius: 3px; -fx-text-fill: -muted; }
+.instance-resource-row-actions > .pcl-action-icon {
+    -fx-min-width: 23px; -fx-pref-width: 23px; -fx-max-width: 23px;
+    -fx-min-height: 25px; -fx-pref-height: 25px; -fx-max-height: 25px;
+}
+.pcl-action-icon.instance-resource-update-icon {
+    -fx-min-width: 21px; -fx-pref-width: 21px; -fx-max-width: 21px;
+    -fx-min-height: 20px; -fx-pref-height: 20px; -fx-max-height: 20px;
+    -fx-opacity: .65;
+}
+.pcl-action-icon.instance-resource-update-icon:hover { -fx-opacity: 1; }
+.mod-relation-heading { -fx-font-size: 16px; -fx-font-weight: bold; -fx-text-fill: -blue; }
+.mod-relation-warning { -fx-text-fill: #966000; }
+.mod-relation-error { -fx-text-fill: #af2534; }
+.launcher:dark .mod-relation-warning { -fx-text-fill: #f6c35d; }
+.launcher:dark .mod-relation-error { -fx-text-fill: #ff909b; }
 .pcl-slider .track, .pcl-slider .thumb { -fx-opacity: 0; }
 .pcl-slider .thumb { -fx-pref-width: 10px; -fx-pref-height: 10px; }
 .pcl-slider:focus-visible { -fx-border-color: -line; -fx-border-radius: 3px; }
@@ -462,12 +565,32 @@
 }
 .pcl-action-icon.task-float:dark { -outline: #235788; -blue: #2c6cab; }
 .pcl-action-icon.task-float:hover { -fx-background-color: -blue; }
+.pcl-action-icon.minecraft-close-float {
+    -fx-skin: "javafx.scene.control.skin.ButtonSkin";
+    -fx-padding: 10px 0 0;
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+    -fx-text-fill: -extra-ink;
+}
+.minecraft-close-disc, .minecraft-close-hover { -fx-background-radius: 20px; }
+.minecraft-close-disc {
+    -fx-background-color: -extra-base;
+    -fx-effect: dropshadow(gaussian, rgba(0,0,0,.2), 10, 0, 0, 0);
+}
+.minecraft-close-hover { -fx-background-color: -extra-hover; }
+.minecraft-close-float:disabled .minecraft-close-disc { -fx-background-color: #a6a6a6; }
+.minecraft-close-float:disabled .minecraft-close-hover { -fx-background-color: transparent; }
 .task-stats { -fx-min-width: 200px; -fx-pref-width: 200px; -fx-padding: 15px 25px; }
 .task-stat { -fx-font-size: 20px; }
 .task-stat-heading { -fx-font-size: 14px; -fx-text-fill: -outline; }
 .task-disk { -fx-font-size: 13px; -fx-alignment: center; }
 .task-footer { -fx-padding: 10px 25px 18px; }
 .task-summary, .task-state { -fx-text-fill: -ink; }
+.task-card .card-title { -fx-font-size: 13px; }
+.task-card .pcl-card-body { -fx-padding: 0 15px 10px 14px; }
+.task-stage-description { -fx-text-fill: -ink; }
+.task-stage-marker { -fx-text-fill: -blue; -fx-font-size: 13px; }
+.task-card-actions .pcl-action-icon { -fx-min-width: 25px; -fx-pref-width: 25px; -fx-max-width: 25px; }
 .server-query-result {
     -fx-padding: 6px;
     -fx-min-height: 66px;
@@ -511,6 +634,7 @@
 .launch-trivia-text { -fx-text-fill: -ink; -fx-font-size: 12.5px; }
 .help-row-description { -fx-font-size: 12px; -fx-text-fill: -muted; }
 .pcl-menu-icon { -fx-fill: -ink; }
+.pcl-lucide-menu-icon { -fx-text-fill: -ink; -fx-padding: 0; }
 .pcl-card-body.resource-search-body { -fx-padding: 0 25px 21px; }
 .pcl-card-body.resource-results-body { -fx-padding: 12px; }
 .pcl-card-body.resource-intro-body { -fx-padding: 11px 22px 19px 15px; }
@@ -572,6 +696,45 @@
 .section-scroll, .section-scroll > .viewport { -fx-background-color: transparent; }
 .section-scroll { -fx-padding: 0; }
 .section-content { -fx-padding: 25px 25px 10px; }
+.instance-select-search { -fx-padding: 15px 25px 12px; }
+.instance-select-list .section-content { -fx-padding: 2px 25px 10px; }
+.instance-select-message.pcl-card-body { -fx-padding: 17px 20px; }
+.instance-select-message-title { -fx-font-size: 19px; -fx-text-fill: -blue; }
+.instance-select-message-rule { -fx-min-height: 2px; -fx-background-color: -blue; }
+.instance-save-entry.help-row { -fx-min-height: 42px; -fx-pref-height: 42px; -fx-max-height: 42px; -fx-padding: 0 7px; }
+.instance-setting-hint { -fx-border-width: 0 0 0 3px; -fx-border-radius: 2px; -fx-background-radius: 2px; -fx-padding: 9px 8px 9px 12px; }
+/* PCL CE MyHint, using HSL2 hue 210/40, saturation 90 and the default L7/L2 tone values. */
+.instance-setting-hint-blue { -fx-background-color: #dcedfd; -fx-border-color: #0b6ed0; }
+.instance-setting-hint-blue .label, .instance-setting-hint-blue .button { -fx-text-fill: #0b6ed0; }
+.instance-setting-hint-yellow { -fx-background-color: #fdf1d8; -fx-border-color: #c1840a; }
+.instance-setting-hint-yellow .label { -fx-text-fill: #c1840a; }
+.launcher:dark .instance-setting-hint-blue { -fx-background-color: #05315e; -fx-border-color: #6eb3f7; }
+.launcher:dark .instance-setting-hint-blue .label, .launcher:dark .instance-setting-hint-blue .button { -fx-text-fill: #6eb3f7; }
+.launcher:dark .instance-setting-hint-yellow { -fx-background-color: #573c05; -fx-border-color: #f6c35d; }
+.launcher:dark .instance-setting-hint-yellow .label { -fx-text-fill: #f6c35d; }
+.instance-launch-count-icon.button { -fx-padding: 0; -fx-background-color: transparent; }
+.instance-server-card .pcl-card-body { -fx-padding: 0 0 0 6px; }
+.instance-server-quick-actions.pcl-card-body { -fx-padding: 0 23px 15px 25px; }
+.instance-server-name { -fx-font-size: 14px; }
+.instance-server-status { -fx-font-size: 12px; -fx-text-fill: -muted; }
+.pcl-action-icon.instance-server-icon {
+    -fx-min-width: 24px; -fx-pref-width: 24px; -fx-max-width: 24px;
+    -fx-min-height: 24px; -fx-pref-height: 24px; -fx-max-height: 24px;
+}
+.instance-overview .instance-overview-preview .pcl-card-body { -fx-padding: 7px 10px; }
+.instance-overview .instance-overview-info .pcl-card-body { -fx-padding: 0 15px 12px; }
+.instance-overview .pcl-card-body { -fx-padding: 0 25px 15px; }
+.instance-overview .instance-overview-actions .outline-button {
+    -fx-min-width: 140px;
+    -fx-min-height: 35px;
+    -fx-pref-height: 35px;
+    -fx-padding: 0 13px;
+}
+.instance-overview .combo-box-base {
+    -fx-min-height: 28px;
+    -fx-pref-height: 28px;
+    -fx-max-height: 28px;
+}
 .card {
     -fx-padding: 16px 20px;
     -fx-background-color: -card;
@@ -620,6 +783,23 @@
 .title-pill:selected:focus-visible { -fx-border-color: #087bea; }
 .login-pill:focus-visible, .side-tab:focus-visible, .outline-button:focus-visible, .account-input:focused {
     -fx-border-color: -blue;
+}
+.outline-button.danger-button, .outline-button.danger-button:armed {
+    -fx-text-fill: #ce2111;
+    -fx-border-color: #ce2111;
+    -fx-background-color: rgba(255,255,255,.33333333);
+}
+.outline-button.danger-button:hover {
+    -fx-text-fill: #ff4c4c;
+    -fx-border-color: #ff4c4c;
+    -fx-background-color: rgba(251,221,221,.50196078);
+}
+.launcher .outline-button.danger-button:disabled {
+    -fx-text-fill: #a6a6a6;
+    -fx-border-color: #a6a6a6;
+    -fx-background-color: rgba(255,255,255,.33333333);
+    -fx-opacity: 1;
+    -fx-cursor: default;
 }
 
 .download-resource-heading { -fx-padding: 14px 0 2px 7px; -fx-text-fill: -muted; -fx-font-size: 12px; }

@@ -141,6 +141,8 @@ final class ThemeMode {
                 + ";-title-start:" + (dark ? oklch(.40, .10, hue) : colors[1])
                 + ";-title-center:" + (scheme == 0 ? "#00BBFF" : dark ? oklch(.45, .11, hue) : colors[2])
                 + ";-title-end:" + (dark ? oklch(.40, .10, hue) : colors[1])
+                + ";-extra-base:" + (dark ? oklch(.45, .11, hue) : colors[2])
+                + ";-extra-hover:" + (dark ? oklch(.55, .12, hue) : colors[3])
                 + ";-home-start:" + oklch(.84 * background, .093, hue + 15)
                 + ";-home-center:" + oklch(.96 * background, .028, hue)
                 + ";-home-end:" + oklch(.84 * background, .093, hue - 15)

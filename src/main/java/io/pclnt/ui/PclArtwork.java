@@ -41,6 +41,23 @@ final class PclArtwork {
         return image("help/" + (name.equals("CobbleStone") ? "Cobblestone" : name) + ".png");
     }
 
+    static ImageView instanceIcon(io.pclnt.minecraft.VanillaInstaller.Instance instance, String logo, String fallback, double size) {
+        var result = block(fallback, size);
+        try {
+            if ("custom".equals(logo)) {
+                var path = instance.directory().resolve("PCL").resolve("Logo.png");
+                if (java.nio.file.Files.isRegularFile(path, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                    var image = new Image(path.toUri().toASCIIString(), size, size, true, false);
+                    if (!image.isError()) result.setImage(image);
+                }
+            } else if (logo.matches("[A-Za-z]+") && !logo.isEmpty()
+                    && PclArtwork.class.getResource("help/" + logo + ".png") != null) {
+                result.setImage(blockImage(logo));
+            }
+        } catch (RuntimeException ignored) { /* Fall back to the automatic icon. */ }
+        return result;
+    }
+
     static ImageView image(String resource, double size) {
         var view = new ImageView(image(resource));
         sizeImage(view, size);
@@ -59,17 +76,25 @@ final class PclArtwork {
     }
 
     static Node menuIcon(String name, double size) {
+        if (name.startsWith("lucide/")) {
+            var icon = new javafx.scene.control.Label();
+            icon.getStyleClass().add("pcl-lucide-menu-icon");
+            icon.setContentDisplay(javafx.scene.control.ContentDisplay.GRAPHIC_ONLY);
+            setIcon(icon, name, size, size);
+            return icon;
+        }
         var artwork = path(name, size, size);
         artwork.getStyleClass().add("pcl-menu-icon");
         return graphic(new Group(artwork), size, size);
     }
 
     static String instanceBlock(io.pclnt.minecraft.VanillaInstaller.InstanceInfo info) {
-        for (String loader : java.util.List.of("Forge", "NeoForge", "Fabric", "Quilt", "OptiFine", "LiteLoader")) {
+        for (String loader : java.util.List.of("Cleanroom", "Forge", "NeoForge", "Fabric", "Legacy Fabric", "Quilt", "LiteLoader", "OptiFine")) {
             if (info.loaders().contains(loader)) {
                 return switch (loader) {
                     case "Forge" -> "Anvil";
                     case "OptiFine" -> "GrassPath";
+                    case "Legacy Fabric" -> "Fabric";
                     case "LiteLoader" -> "Egg";
                     default -> loader;
                 };

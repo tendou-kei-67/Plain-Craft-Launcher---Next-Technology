@@ -13,7 +13,6 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.security.DigestInputStream;
 import java.security.MessageDigest;
 import java.time.Duration;
 import java.time.Instant;
@@ -105,13 +104,25 @@ public final class CommunityResources {
             new java.util.concurrent.ConcurrentHashMap<>();
 
     public CommunityResources(HttpClient client, String curseForgeKey) {
-        this(client, curseForgeKey, HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(12)).build());
+        this(client, curseForgeKey, () -> DownloadPreferences.DEFAULTS);
+    }
+
+    public CommunityResources(HttpClient client, String curseForgeKey, java.util.function.Supplier<DownloadPreferences> preferences) {
+        this(client, curseForgeKey, HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(12)).build(), preferences);
     }
 
     CommunityResources(HttpClient client, String curseForgeKey, HttpClient curseForgeClient) {
+        this(client, curseForgeKey, curseForgeClient, () -> DownloadPreferences.DEFAULTS);
+    }
+
+    private final java.util.function.Supplier<DownloadPreferences> preferences;
+
+    private CommunityResources(HttpClient client, String curseForgeKey, HttpClient curseForgeClient,
+                               java.util.function.Supplier<DownloadPreferences> preferences) {
         this.client = client;
         this.curseForgeKey = curseForgeKey.strip();
         this.curseForgeClient = curseForgeClient;
+        this.preferences = preferences;
     }
 
     public SearchPage searchAll(Kind kind, Filter filter, int offset) throws IOException, InterruptedException {
@@ -235,6 +246,34 @@ public final class CommunityResources {
         return new CatalogProject(kind, modrinthProject(item));
     }
 
+    public CatalogProject findLinkedProject(Source source, String urlType, String slug) throws IOException, InterruptedException {
+        if (!slug.matches("[a-zA-Z0-9_-]{1,64}")) throw new IOException("无效的资源名称");
+        Kind kind = switch (urlType) {
+            case "mod", "mc-mods" -> Kind.MOD;
+            case "modpack", "modpacks" -> Kind.MODPACK;
+            case "datapack", "data-packs" -> Kind.DATAPACK;
+            case "resourcepack", "texture-packs" -> Kind.RESOURCEPACK;
+            case "shader", "shaders" -> Kind.SHADER;
+            case "worlds" -> Kind.WORLD;
+            default -> throw new IOException("不支持的资源类型");
+        };
+        if (source == Source.MODRINTH) {
+            var item = get(MODRINTH + "project/" + encode(slug), false).getAsJsonObject();
+            String type = string(item, "project_type");
+            if (!type.equals(kind.type) && !(kind == Kind.DATAPACK && type.equals("mod"))) {
+                throw new IOException("资源类型与链接不一致");
+            }
+            return new CatalogProject(kind, modrinthProject(item));
+        }
+        String address = CURSEFORGE + "mods/search?gameId=432&classId=" + kind.classId + "&slug=" + encode(slug);
+        var result = get(address, true).getAsJsonObject().getAsJsonArray("data");
+        for (var entry : result) {
+            var item = entry.getAsJsonObject();
+            if (slug.equalsIgnoreCase(string(item, "slug"))) return new CatalogProject(kind, curseProject(item));
+        }
+        throw new IOException("找不到与链接对应的资源");
+    }
+
     public List<Project> dependencies(Source source, List<String> ids) throws IOException, InterruptedException {
         return projectData(source, ids).stream().map(source == Source.MODRINTH
                 ? CommunityResources::modrinthProject : CommunityResources::curseProject).toList();
@@ -243,6 +282,10 @@ public final class CommunityResources {
     public boolean canIdentifyCurseForge() { return !curseForgeKey.isBlank(); }
 
     public Identification identifyDatapacks(List<WorldDatapacks.Fingerprint> fingerprints) throws InterruptedException {
+        return identifyResources(Kind.DATAPACK, fingerprints);
+    }
+
+    public Identification identifyResources(Kind kind, List<WorldDatapacks.Fingerprint> fingerprints) throws InterruptedException {
         var matches = new LinkedHashMap<String, InstalledResource>();
         var unavailable = new java.util.LinkedHashSet<Source>();
         var unique = fingerprints.stream().distinct().toList();
@@ -258,10 +301,10 @@ public final class CommunityResources {
                     var projects = new LinkedHashMap<String, Project>();
                     for (var data : projectData(source, ids)) {
                         if (source == Source.MODRINTH
-                                ? Kind.DATAPACK.type.equals(string(data, "project_type"))
-                                    || strings(data.getAsJsonArray("loaders")).contains(Kind.DATAPACK.type)
-                                    || strings(data.getAsJsonArray("project_types")).contains(Kind.DATAPACK.type)
-                                : number(data, "classId") == Kind.DATAPACK.classId) {
+                                ? kind.type.equals(string(data, "project_type"))
+                                    || strings(data.getAsJsonArray("loaders")).contains(kind.type)
+                                    || strings(data.getAsJsonArray("project_types")).contains(kind.type)
+                                : number(data, "classId") == kind.classId) {
                             var project = source == Source.MODRINTH ? modrinthProject(data) : curseProject(data);
                             projects.put(project.id(), project);
                         }
@@ -278,6 +321,37 @@ public final class CommunityResources {
             }
         }
         return new Identification(Map.copyOf(matches), List.copyOf(unavailable));
+    }
+
+    public Map<String, File> localResourceUpdates(Kind kind, List<InstalledResource> installed, String gameVersion,
+                                                  List<String> loaders) throws InterruptedException {
+        if (gameVersion.isBlank()) return Map.of();
+        var found = new LinkedHashMap<String, File>();
+        var cached = new java.util.HashMap<Project, List<File>>();
+        for (var item : installed) {
+            if (Thread.interrupted()) throw new InterruptedException();
+            if (item.published().equals(Instant.EPOCH)) continue;
+            var versions = cached.get(item.project());
+            if (versions == null) {
+                try {
+                    versions = projectFiles(item.project(), gameVersion);
+                } catch (IOException | RuntimeException unavailable) {
+                    versions = List.of();
+                }
+                cached.put(item.project(), versions);
+            }
+            versions.stream().filter(file -> file.url() != null && file.size() > 0 && file.sha1().matches("(?i)[a-f0-9]{40}")
+                    && file.published().isAfter(item.published()) && !file.sha1().equalsIgnoreCase(item.sha1())
+                    && file.gameVersions().contains(gameVersion)
+                    && (kind == Kind.MOD ? file.name().toLowerCase(Locale.ROOT).matches(".+\\.(jar|litemod)")
+                            && !file.loaders().contains("datapack")
+                            && (file.loaders().isEmpty() || file.loaders().stream().anyMatch(loaders::contains))
+                            : file.name().toLowerCase(Locale.ROOT).endsWith(".zip")))
+                    .sorted(java.util.Comparator.comparing(File::releaseType)
+                            .thenComparing(File::published, java.util.Comparator.reverseOrder()))
+                    .findFirst().ifPresent(file -> found.put(item.sha1(), file));
+        }
+        return Map.copyOf(found);
     }
 
     public DatapackUpdates datapackUpdates(List<InstalledResource> installed, String gameVersion) throws InterruptedException {
@@ -409,6 +483,61 @@ public final class CommunityResources {
         return result;
     }
 
+    Map<String, List<URI>> exportDownloads(Source source, List<WorldDatapacks.Fingerprint> batch)
+            throws IOException, InterruptedException {
+        var result = new LinkedHashMap<String, List<URI>>();
+        var keys = new JsonArray();
+        var body = new JsonObject();
+        if (source == Source.MODRINTH) {
+            batch.stream().map(WorldDatapacks.Fingerprint::sha1).distinct().forEach(keys::add);
+            body.add("hashes", keys);
+            body.addProperty("algorithm", "sha1");
+            var response = postCatalog(source, "version_files", body);
+            for (var local : batch) {
+                if (!(response.get(local.sha1()) instanceof JsonObject version)) continue;
+                for (var item : VanillaInstaller.array(version, "files")) {
+                    if (item instanceof JsonObject file && file.get("hashes") instanceof JsonObject hashes
+                            && local.sha1().equalsIgnoreCase(string(hashes, "sha1"))) {
+                        addExportDownload(result, local.sha1(), string(file, "url"));
+                    }
+                }
+            }
+        } else {
+            batch.stream().map(WorldDatapacks.Fingerprint::curseForge).filter(java.util.Objects::nonNull)
+                    .distinct().forEach(keys::add);
+            if (keys.isEmpty()) return result;
+            body.add("fingerprints", keys);
+            var response = postCatalog(source, "fingerprints/432", body);
+            if (!(response.get("data") instanceof JsonObject data)
+                    || !(data.get("exactMatches") instanceof JsonArray exact)) {
+                throw new IOException("CurseForge 返回了无效的指纹结果");
+            }
+            for (var item : exact) {
+                if (!(item instanceof JsonObject match) || !(match.get("file") instanceof JsonObject file)) continue;
+                String sha1 = stringsForHash(file.getAsJsonArray("hashes"));
+                long fingerprint = number(file, "fileFingerprint");
+                for (var local : batch) {
+                    if (local.curseForge() != null && local.curseForge() == fingerprint
+                            && local.sha1().equalsIgnoreCase(sha1)) {
+                        addExportDownload(result, local.sha1(), string(file, "downloadUrl"));
+                    }
+                }
+            }
+        }
+        return result;
+    }
+
+    private static void addExportDownload(Map<String, List<URI>> downloads, String sha1, String url) {
+        try {
+            var uri = URI.create(url);
+            if (ModpackInstaller.allowedDownload(uri)) {
+                downloads.computeIfAbsent(sha1, ignored -> new ArrayList<>()).add(uri);
+            }
+        } catch (IllegalArgumentException ignored) {
+            // A malformed catalog URL is treated as an unavailable download.
+        }
+    }
+
     private JsonObject postCatalog(Source source, String path, JsonObject body) throws IOException, InterruptedException {
         var request = request(URI.create((source == Source.MODRINTH ? MODRINTH : CURSEFORGE) + path))
                 .timeout(Duration.ofSeconds(15)).header("Content-Type", "application/json")
@@ -513,19 +642,32 @@ public final class CommunityResources {
         return curseFiles(project, filter, offset, PAGE_SIZE);
     }
 
+    List<File> optiFabricFiles(String game) throws IOException, InterruptedException {
+        var project = new Project(Source.CURSEFORGE, "322385", "OptiFabric", "",
+                URI.create("https://www.curseforge.com/minecraft/mc-mods/optifabric"), null,
+                List.of(), List.of(), 0, "", "optifabric");
+        return curseProjectFiles(project, new Filter("", game, ""));
+    }
+
     public List<File> projectFiles(Project project) throws IOException, InterruptedException {
-        var all = new Filter("", "", "");
-        if (project.source() == Source.MODRINTH) return modrinthFiles(project, all);
+        return projectFiles(project, "");
+    }
+
+    List<File> projectFiles(Project project, String gameVersion) throws IOException, InterruptedException {
+        var filter = new Filter("", gameVersion, "");
+        if (project.source() == Source.MODRINTH) return modrinthFiles(project, filter);
+        return curseProjectFiles(project, filter);
+    }
+
+    private List<File> curseProjectFiles(Project project, Filter filter) throws IOException, InterruptedException {
         var collected = new java.util.LinkedHashSet<File>();
         int offset = 0;
-        int pageSize = 10000;
         while (true) {
-            var page = curseFiles(project, all, offset, pageSize);
+            var page = curseFiles(project, filter, offset, 50);
             boolean receivedNewFiles = collected.addAll(page.items());
             if (!page.more()) return List.copyOf(collected);
             if (!receivedNewFiles) throw new IOException("CurseForge 返回的资源版本列表存在缺失");
             offset += page.items().size();
-            pageSize = 50;
         }
     }
 
@@ -630,7 +772,8 @@ public final class CommunityResources {
         Path target = destination.toAbsolutePath().normalize();
         Path pending = Files.createTempFile(target.getParent(), ".pcl-nt-resource-", ".part");
         try {
-            var sources = file.sha1().isBlank() ? List.of(file.url()) : DownloadMirrors.sources(file.url());
+            var sources = file.sha1().isBlank() ? List.of(file.url())
+                    : DownloadMirrors.sources(file.url(), preferences.get().community());
             IOException failure = null;
             for (var source : sources) {
                 try {
@@ -650,12 +793,23 @@ public final class CommunityResources {
     }
 
     private void download(File file, URI source, Path pending) throws IOException, InterruptedException {
-        var request = request(source).timeout(Duration.ofSeconds(source.equals(file.url()) ? 60 : 10)).build();
+        var request = preferences.get().configure(request(source))
+                .timeout(Duration.ofSeconds(source.equals(file.url()) ? 60 : 10)).build();
         var transfer = client.sendAsync(request, TaskIo.download(pending, file.name(),
                 java.nio.file.StandardOpenOption.WRITE, java.nio.file.StandardOpenOption.TRUNCATE_EXISTING));
         HttpResponse<Path> response;
         try {
-            response = transfer.get(5, java.util.concurrent.TimeUnit.MINUTES);
+            long downloaded = 0;
+            while (true) {
+                try {
+                    response = transfer.get(5, java.util.concurrent.TimeUnit.MINUTES);
+                    break;
+                } catch (java.util.concurrent.TimeoutException slow) {
+                    long written = Files.size(pending);
+                    if (!TaskIo.limitedDownload() || written <= downloaded) throw slow;
+                    downloaded = written;
+                }
+            }
         } catch (java.util.concurrent.ExecutionException error) {
             throw new IOException("下载文件失败", error.getCause());
         } catch (java.util.concurrent.TimeoutException error) {
@@ -665,25 +819,33 @@ public final class CommunityResources {
         }
         if (response.statusCode() != 200) throw new IOException("HTTP " + response.statusCode());
         if (file.size() > 0 && Files.size(pending) != file.size()) throw new IOException("下载文件大小不一致");
-        if (!file.sha1().isBlank()) {
-            MessageDigest digest;
-            try {
-                digest = MessageDigest.getInstance("SHA-1");
-            } catch (java.security.NoSuchAlgorithmException impossible) {
-                throw new IllegalStateException(impossible);
-            }
-            try (var stream = new DigestInputStream(Files.newInputStream(pending), digest)) {
-                stream.transferTo(java.io.OutputStream.nullOutputStream());
-            }
-            if (!HexFormat.of().formatHex(digest.digest()).equalsIgnoreCase(file.sha1())) {
-                throw new IOException("下载文件校验失败");
+        if (!file.sha1().isBlank() && !sha1(pending).equalsIgnoreCase(file.sha1())) {
+            throw new IOException("下载文件校验失败");
+        }
+    }
+
+    static String sha1(Path path) throws IOException, InterruptedException {
+        MessageDigest digest;
+        try {
+            digest = MessageDigest.getInstance("SHA-1");
+        } catch (java.security.NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException(impossible);
+        }
+        try (var stream = Files.newInputStream(path, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            byte[] buffer = new byte[64 * 1024];
+            for (int size; (size = stream.read(buffer)) != -1;) {
+                if (Thread.interrupted()) throw new InterruptedException();
+                digest.update(buffer, 0, size);
             }
         }
+        return HexFormat.of().formatHex(digest.digest());
     }
 
     private JsonElement get(String url, boolean curseForge) throws IOException, InterruptedException {
         if (!curseForge) {
-            var data = DownloadMirrors.read(client, URI.create(url), body -> {
+            var uri = URI.create(url);
+            var policy = preferences.get();
+            var data = DownloadMirrors.read(client, uri, DownloadMirrors.sources(uri, policy.community()), policy, body -> {
                 var value = JsonParser.parseString(body);
                 String path = URI.create(url).getPath();
                 boolean search = path.endsWith("/search");
@@ -743,7 +905,7 @@ public final class CommunityResources {
     }
 
     private static String string(JsonObject object, String key) {
-        var value = object.get(key);
+        var value = object == null ? null : object.get(key);
         return value == null || value.isJsonNull() ? "" : value.getAsString();
     }
 

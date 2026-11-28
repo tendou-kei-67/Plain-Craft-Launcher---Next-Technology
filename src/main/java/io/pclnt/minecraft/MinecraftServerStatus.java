@@ -34,7 +34,12 @@ public final class MinecraftServerStatus {
 
     public record Status(JsonElement description, String version, int online, int capacity, List<String> sample,
                          long latencyMillis, String favicon) {}
-    private record Address(String host, int port, boolean explicitPort) {}
+    public record Address(String host, int port, boolean explicitPort) {
+        public String display() {
+            var name = host.contains(":") ? "[" + host + "]" : host;
+            return explicitPort ? name + ":" + port : name;
+        }
+    }
     private record Target(String host, int port, int weight) {}
 
     private MinecraftServerStatus() {}
@@ -53,7 +58,7 @@ public final class MinecraftServerStatus {
         }
     }
 
-    private static Address address(String text) throws IOException {
+    public static Address address(String text) throws IOException {
         var value = text.strip().replace('：', ':').replaceFirst("^[a-zA-Z][a-zA-Z0-9+.-]*://", "")
                 .replaceFirst("/+$", "");
         var bracketed = BRACKETED.matcher(value);

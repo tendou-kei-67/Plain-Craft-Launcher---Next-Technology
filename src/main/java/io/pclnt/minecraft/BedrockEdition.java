@@ -2,7 +2,9 @@ package io.pclnt.minecraft;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
@@ -59,11 +61,15 @@ public final class BedrockEdition {
         if (line.isEmpty()) {
             return Optional.empty();
         }
-        var fields = line.split("\\|", 4);
+        return Optional.of(parseInstallation(line));
+    }
+
+    static Installation parseInstallation(String line) throws IOException {
+        var fields = line.strip().split("\\|", 4);
         if (fields.length != 4 || !fields[0].matches("\\d+(?:\\.\\d+){3}") || !officialAppId(fields[1])) {
             throw new IOException("Windows 返回了无效的基岩版安装信息");
         }
-        return Optional.of(new Installation(fields[0], fields[1], fields[2], fields[3]));
+        return new Installation(fields[0], fields[1], fields[2], fields[3]);
     }
 
     public static void openStore() throws IOException, InterruptedException {
@@ -71,50 +77,99 @@ public final class BedrockEdition {
         run("Start-Process -FilePath '" + STORE_URI + "' -ErrorAction Stop", "无法打开 Microsoft Store");
     }
 
-    public static Installation install() throws IOException, InterruptedException {
+    /** Empty means installation needs to continue in the official Store, not that it succeeded. */
+    public static Optional<Installation> install() throws IOException, InterruptedException {
         requireWindows();
-        var installed = detect();
-        if (installed.isPresent()) {
-            return installed.get();
-        }
-        int exitCode = installFromStore();
-        for (int attempt = 0; attempt < 5; attempt++) {
-            installed = detect();
-            if (installed.isPresent()) {
-                return installed.get();
+        return install(new StoreAccess() {
+            @Override public Optional<Installation> installed() throws IOException, InterruptedException {
+                return detect();
             }
-            if (exitCode != 0) {
-                throw new IOException("Microsoft Store 安装失败（0x%08X）。请打开商店检查账户和游戏许可。"
-                        .formatted(exitCode));
+            @Override public boolean download() throws IOException, InterruptedException {
+                return installFromStore();
             }
-            if (attempt < 4) {
-                Thread.sleep(1_000);
-            }
-        }
-        throw new IOException("Windows 尚未完成游戏注册。请在 Microsoft Store 查看安装状态，再点击刷新。");
+            @Override public void open() throws IOException, InterruptedException { openStore(); }
+            @Override public void awaitRegistration() throws InterruptedException { Thread.sleep(1_000); }
+        });
     }
 
-    private static int installFromStore() throws IOException, InterruptedException {
+    interface StoreAccess {
+        Optional<Installation> installed() throws IOException, InterruptedException;
+        boolean download() throws IOException, InterruptedException;
+        void open() throws IOException, InterruptedException;
+        void awaitRegistration() throws InterruptedException;
+    }
+
+    static Optional<Installation> install(StoreAccess store) throws IOException, InterruptedException {
+        var installed = store.installed();
+        if (installed.isPresent()) {
+            return installed;
+        }
+        boolean accepted;
+        try {
+            accepted = store.download();
+        } catch (IOException exception) {
+            // Store CLI is optional on older Windows versions. Its GUI also handles sign-in/licensing.
+            System.getLogger(BedrockEdition.class.getName()).log(System.Logger.Level.WARNING,
+                    "Microsoft Store CLI: " + exception.getMessage());
+            accepted = false;
+        }
+        for (int attempt = 0; attempt < 5; attempt++) {
+            installed = store.installed();
+            if (installed.isPresent()) {
+                return installed;
+            }
+            if (!accepted) break;
+            if (attempt < 4) store.awaitRegistration();
+        }
+        store.open();
+        return Optional.empty();
+    }
+
+    private static boolean installFromStore() throws IOException, InterruptedException {
         String localAppData = System.getenv("LOCALAPPDATA");
         if (localAppData == null || localAppData.isBlank()) {
-            throw new IOException("找不到 Windows 应用安装程序，请打开 Microsoft Store 安装。");
+            return false;
         }
-        var winget = Path.of(localAppData, "Microsoft", "WindowsApps", "winget.exe");
-        Process process;
-        try {
-            process = new ProcessBuilder(winget.toString(), "install", "--id", PRODUCT_ID, "--exact", "--source", "msstore",
-                    "--accept-source-agreements", "--accept-package-agreements", "--disable-interactivity")
-                    .redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start();
-        } catch (IOException exception) {
-            throw new IOException("无法启动 WinGet，请打开 Microsoft Store 安装。", exception);
+        // WinGet's msstore catalog excludes this paid product. Use the Store's own CLI instead.
+        var store = Path.of(localAppData, "Microsoft", "WindowsApps", "store.exe");
+        if (!Files.exists(store)) return false;
+        var result = runProcess(List.of(store.toString(), "install", PRODUCT_ID), 7_200,
+                "Microsoft Store 安装请求超时，请在商店中查看安装状态");
+        if (result.exitCode() != 0) {
+            throw new IOException("Microsoft Store（0x%08X）：%s".formatted(result.exitCode(), result.output()));
         }
+        return true;
+    }
+
+    private record ProcessResult(int exitCode, String output) {}
+
+    private static ProcessResult runProcess(List<String> command, long timeoutSeconds, String timeoutMessage)
+            throws IOException, InterruptedException {
+        var process = new ProcessBuilder(command).redirectErrorStream(true).start();
+        var output = new StringBuilder();
+        // Drain while waiting: Store CLI can emit many progress updates and fill a pipe.
+        var reader = Thread.startVirtualThread(() -> {
+            try (var stream = new java.io.InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8)) {
+                var buffer = new char[2048];
+                int read;
+                while ((read = stream.read(buffer)) != -1) {
+                    synchronized (output) {
+                        output.append(buffer, 0, read);
+                        if (output.length() > 16_384) output.delete(0, output.length() - 16_384);
+                    }
+                }
+            } catch (IOException ignored) { /* Process termination closes the pipe. */ }
+        });
         try {
             process.getOutputStream().close();
-            return process.waitFor();
-        } finally {
-            if (process.isAlive()) {
-                process.destroyForcibly();
+            if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) throw new IOException(timeoutMessage);
+            reader.join(1_000);
+            synchronized (output) {
+                return new ProcessResult(process.exitValue(), output.toString().strip());
             }
+        } finally {
+            if (process.isAlive()) process.destroyForcibly();
+            process.getInputStream().close();
         }
     }
 
@@ -140,17 +195,9 @@ public final class BedrockEdition {
     private static String run(String command, String errorMessage) throws IOException, InterruptedException {
         var powershell = Path.of(System.getenv().getOrDefault("SystemRoot", "C:\\Windows"),
                 "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
-        var process = new ProcessBuilder(powershell.toString(), "-NoLogo", "-NoProfile", "-NonInteractive",
-                "-Command", command).redirectError(ProcessBuilder.Redirect.DISCARD).start();
-        try {
-            if (!process.waitFor(12, TimeUnit.SECONDS) || process.exitValue() != 0) {
-                throw new IOException(errorMessage);
-            }
-            return new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8).strip();
-        } finally {
-            if (process.isAlive()) {
-                process.destroyForcibly();
-            }
-        }
+        var result = runProcess(List.of(powershell.toString(), "-NoLogo", "-NoProfile", "-NonInteractive",
+                "-Command", command), 12, errorMessage);
+        if (result.exitCode() != 0) throw new IOException(errorMessage + "：" + result.output());
+        return result.output();
     }
 }

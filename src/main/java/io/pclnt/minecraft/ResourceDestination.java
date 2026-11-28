@@ -20,7 +20,7 @@ public final class ResourceDestination {
 
     public static Path suggestedFolder(VanillaInstaller installer, Instance selected, Kind kind, File file,
                                        java.util.function.Predicate<String> isolated) throws IOException {
-        if (kind == Kind.MODPACK || kind == Kind.WORLD) return installer.root();
+        if (kind == Kind.MODPACK) return installer.root();
         if (selected != null && suitable(installer, selected, kind, file)) {
             return folder(installer.gameDirectory(selected, isolated.test(selected.id())), kind);
         }
@@ -30,7 +30,8 @@ public final class ResourceDestination {
                 candidates.add(folder(installer.gameDirectory(instance, isolated.test(instance.id())), kind));
             }
         }
-        return candidates.stream().max(Comparator.comparing(ResourceDestination::modified)).orElse(installer.root());
+        return candidates.stream().max(Comparator.comparing(ResourceDestination::modified)
+                .thenComparingLong(ResourceDestination::fileCount)).orElse(installer.root());
     }
 
     public static String suggestedName(Kind kind, String original) throws IOException {
@@ -41,40 +42,59 @@ public final class ResourceDestination {
         return VanillaInstaller.fileName(name);
     }
 
+    public static Path instanceFolder(VanillaInstaller installer, Instance instance, boolean isolated, Kind kind) {
+        return folder(installer.gameDirectory(instance, isolated), kind);
+    }
+
+    public static boolean matchesLoaders(VanillaInstaller.InstanceInfo instance, java.util.Collection<String> loaders) {
+        return loaders.isEmpty() || instance.loaders().stream().map(ResourceDestination::catalogLoader)
+                .anyMatch(loaders::contains);
+    }
+
     private static Path folder(Path root, Kind kind) {
         return switch (kind) {
             case MOD -> root.resolve("mods");
             case RESOURCEPACK -> root.resolve("resourcepacks");
             case SHADER -> root.resolve("shaderpacks");
+            case WORLD -> root.resolve("saves");
             case DATAPACK -> root;
             default -> throw new IllegalArgumentException("不支持的实例资源类型");
         };
     }
 
     private static boolean suitable(VanillaInstaller installer, Instance instance, Kind kind, File file) {
-        if (kind != Kind.MOD && kind != Kind.DATAPACK) return true;
+        if (kind != Kind.MOD && kind != Kind.DATAPACK && kind != Kind.WORLD) return true;
         try {
-            var version = installer.launchVersion(instance);
-            if (!file.gameVersions().isEmpty() && !file.gameVersions().contains(version.client().id())) {
+            var version = installer.describe(instance);
+            if (!file.gameVersions().isEmpty() && !file.gameVersions().contains(version.gameVersion())) {
                 return false;
             }
             if (kind == Kind.DATAPACK) return true;
-            for (var library : VanillaInstaller.array(version.metadata(), "libraries")) {
-                var coordinate = VanillaInstaller.string(library.getAsJsonObject(), "name");
-                String loader = "";
-                if (coordinate.startsWith("net.fabricmc:fabric-loader:")) loader = "fabric";
-                else if (coordinate.startsWith("net.minecraftforge:forge:")
-                        || coordinate.startsWith("net.minecraftforge:fmlloader:")) loader = "forge";
-                else if (coordinate.startsWith("net.neoforged:neoforge:")
-                        || coordinate.startsWith("net.neoforged.fancymodloader:loader:")) loader = "neoforge";
-                else if (coordinate.startsWith("org.quiltmc:quilt-loader:")) loader = "quilt";
-                else if (coordinate.startsWith("com.mumfrey:liteloader:")) loader = "liteloader";
-                if (!loader.isEmpty() && (file.loaders().isEmpty() || file.loaders().contains(loader))) return true;
-            }
+            if (kind == Kind.WORLD && file.loaders().isEmpty()) return true;
+            return version.loaders().stream().filter(loader -> !loader.equals("OptiFine"))
+                    .map(ResourceDestination::catalogLoader)
+                    .anyMatch(loader -> file.loaders().isEmpty() || file.loaders().contains(loader));
         } catch (IOException | com.google.gson.JsonParseException ignored) {
             // An unreadable instance cannot be offered as a compatible destination.
         }
         return false;
+    }
+
+    static String catalogLoader(String loader) {
+        return switch (loader) {
+            case "Cleanroom" -> "forge";
+            case "Legacy Fabric" -> "fabric";
+            default -> loader.toLowerCase(java.util.Locale.ROOT);
+        };
+    }
+
+    private static long fileCount(Path folder) {
+        if (!Files.isDirectory(folder)) return -1;
+        try (var files = Files.list(folder)) {
+            return files.filter(Files::isRegularFile).count();
+        } catch (IOException | java.io.UncheckedIOException ignored) {
+            return -1;
+        }
     }
 
     private static FileTime modified(Path folder) {

@@ -106,7 +106,6 @@ final class InstanceResourcesPage {
         this.tasks = services == null ? null : services.tasks();
         datapackSelection = kind == Kind.DATAPACK ? new DatapackSelection() : null;
         directory = instance.resolve(switch (kind) {
-            case MOD -> "mods";
             case RESOURCEPACK -> "resourcepacks";
             case SHADER -> "shaderpacks";
             case DATAPACK -> "datapacks";
@@ -131,7 +130,7 @@ final class InstanceResourcesPage {
         add.disableProperty().bind(working);
         var actions = new FlowPane(10, 8, button("打开文件夹", this::openFolder), add,
                 button("下载新资源", () -> browse.accept(kind)), button("刷新", this::refresh));
-        var card = switchable() ? PclCard.fixed(kind.toString(), filter, rows) : PclCard.fixed(kind.toString(), rows);
+        var card = datapackSelection != null ? PclCard.fixed(kind.toString(), filter, rows) : PclCard.fixed(kind.toString(), rows);
         if (datapackSelection != null) {
             var export = button("导出信息", this::exportDatapacks);
             export.disableProperty().bind(working.or(exporting));
@@ -312,15 +311,9 @@ final class InstanceResourcesPage {
         return item;
     }
 
-    private boolean switchable() { return kind == Kind.MOD || kind == Kind.DATAPACK; }
-
     private boolean isResource(Path path) {
-        if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
-            return kind != Kind.MOD && Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS);
-        }
-        var name = filename(path).toLowerCase(Locale.ROOT);
-        if (kind == Kind.MOD) return rawName(name).matches(".+\\.(jar|zip|litemod)");
-        return name.endsWith(".zip");
+        return Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)
+                || Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS) && filename(path).toLowerCase(Locale.ROOT).endsWith(".zip");
     }
 
     private void render() {
@@ -338,20 +331,11 @@ final class InstanceResourcesPage {
                 rows.getChildren().add(datapackRow(archiveInfo.get(file)));
                 continue;
             }
-            var name = filename(file);
-            String enabledName = kind == Kind.MOD ? rawName(name) : name;
-            boolean disabled = !enabledName.equals(name);
-            var title = label(enabledName, "card-text");
+            var title = label(filename(file), "card-text");
             title.setMaxWidth(Double.MAX_VALUE);
             HBox.setHgrow(title, Priority.ALWAYS);
             var row = new HBox(10, title);
             row.setAlignment(Pos.CENTER_LEFT);
-            if (switchable()) {
-                var toggle = button(disabled ? "启用" : "禁用", () -> toggle(file, disabled));
-                toggle.setAccessibleText(toggle.getText() + " " + enabledName);
-                toggle.disableProperty().bind(working);
-                row.getChildren().addAll(label(disabled ? "已禁用" : "已启用", "help-row-description"), toggle);
-            }
             rows.getChildren().add(row);
         }
         if (rows.getChildren().isEmpty()) rows.getChildren().add(label(
@@ -371,8 +355,7 @@ final class InstanceResourcesPage {
     }
 
     private boolean matchesState(Path file, int mode) {
-        if (!switchable() || mode <= 0) return true;
-        if (datapackSelection == null) return disabled(file) == (mode == 2);
+        if (datapackSelection == null || mode <= 0) return true;
         var state = archiveInfo.get(file).state();
         return switch (mode) {
             case 1 -> state == WorldDatapacks.State.ENABLED;
@@ -464,41 +447,16 @@ final class InstanceResourcesPage {
         PclDialogs.message(owner, archive.resourceName(), details.toString(), false);
     }
 
-    private boolean disabled(Path file) {
-        String name = filename(file);
-        return !rawName(name).equals(name);
-    }
-
     private void toggle(Path file, boolean disabled) {
-        if (kind == Kind.DATAPACK) {
-            writeDatapack(() -> { WorldDatapacks.setEnabled(instance, file, disabled); return null; },
-                    disabled ? "已启用数据包" : "已禁用数据包");
-            return;
-        }
-        if (busy()) return;
-        String name = filename(file);
-        Path target = directory.resolve(disabled ? rawName(name) : name + ".disabled");
-        try {
-            if (!disabled && Files.exists(directory.resolve(name + ".old"), LinkOption.NOFOLLOW_LINKS)) {
-                throw new java.nio.file.FileAlreadyExistsException(name + ".old");
-            }
-            if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) throw new IOException("资源文件已移动或删除");
-            Files.move(file, target);
-        } catch (java.nio.file.FileAlreadyExistsException error) {
-            notifications.post("已有同名资源：" + error.getFile(), Notifications.Kind.ERROR);
-        } catch (IOException error) {
-            notifications.post("切换状态失败：" + VanillaDownloadPage.message(error), Notifications.Kind.ERROR);
-        }
-        refresh();
+        writeDatapack(() -> { WorldDatapacks.setEnabled(instance, file, disabled); return null; },
+                disabled ? "已启用数据包" : "已禁用数据包");
     }
 
     private void importFile() {
         if (busy()) return;
         var chooser = new FileChooser();
         chooser.setTitle("选择要安装的" + kind);
-        chooser.getExtensionFilters().add(kind == Kind.MOD
-                ? new FileChooser.ExtensionFilter("模组文件", "*.jar", "*.zip", "*.litemod")
-                : new FileChooser.ExtensionFilter("ZIP 文件", "*.zip"));
+        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("ZIP 文件", "*.zip"));
         if (kind == Kind.DATAPACK) {
             var selected = chooser.showOpenMultipleDialog(owner.getScene().getWindow());
             if (selected != null) installDatapacks(selected.stream().map(java.io.File::toPath).toList());
@@ -811,9 +769,4 @@ final class InstanceResourcesPage {
 
     private static String filename(Path file) { return file.getFileName().toString(); }
 
-    private static String rawName(String name) {
-        int suffix = name.toLowerCase(Locale.ROOT).endsWith(".disabled") ? ".disabled".length()
-                : name.toLowerCase(Locale.ROOT).endsWith(".old") ? ".old".length() : 0;
-        return name.substring(0, name.length() - suffix);
-    }
 }

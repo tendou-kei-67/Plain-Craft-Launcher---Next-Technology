@@ -100,15 +100,15 @@ final class TaskMonitor {
         button.setScaleX(0);
         button.setScaleY(0);
         StackPane.setAlignment(button, Pos.BOTTOM_RIGHT);
-        StackPane.setMargin(button, new Insets(0, 15, 15, 0));
         surface.getChildren().add(button);
+        var tasksVisible = options.visible(AppearanceOptions.TOOLS_TASKS);
         Runnable update = new Runnable() {
             private ParallelTransition motion;
             private boolean shown;
 
             @Override public void run() {
                 int mode = options.taskFloatMode.get();
-                boolean show = !onTaskPage.get() && (mode == 1 || mode == 0 && busy.get());
+                boolean show = tasksVisible.get() && !onTaskPage.get() && (mode == 1 || mode == 0 && busy.get());
                 if (shown == show) return;
                 shown = show;
                 if (motion != null) motion.stop();
@@ -133,12 +133,17 @@ final class TaskMonitor {
         busy.addListener(ignored -> update.run());
         options.taskFloatMode.addListener(ignored -> update.run());
         onTaskPage.addListener(ignored -> update.run());
+        tasksVisible.addListener(ignored -> update.run());
         update.run();
         return button;
     }
 
     void start(String title, String file, Task<?> task, boolean singleTransfer, boolean canCancel) {
-        var job = new Job(title, file, task, singleTransfer, canCancel);
+        start(title, file, task, singleTransfer, canCancel, () -> {});
+    }
+
+    Runnable start(String title, String file, Task<?> task, boolean singleTransfer, boolean canCancel, Runnable onCancel) {
+        var job = new Job(title, file, task, singleTransfer, canCancel, onCancel);
         if (jobs.isEmpty()) cards.getChildren().clear();
         jobs.addFirst(job);
         cards.getChildren().addFirst(job.card);
@@ -157,7 +162,10 @@ final class TaskMonitor {
         }
         job.thread = Thread.startVirtualThread(() -> TaskIo.run(job.io, task));
         refresh();
+        return job::requestCancel;
     }
+
+    boolean isBusy() { return busy.get(); }
 
     private void remove(Job job) {
         if (job.active() || !jobs.remove(job)) return;
@@ -257,23 +265,21 @@ final class TaskMonitor {
         final Label state = label("", "task-state");
         final PclCard card;
         final Button cancel;
+        final Runnable onCancel;
+        final VBox stages = new VBox();
+        List<TaskIo.Step> displayedSteps = List.of();
         Thread thread;
         boolean cancelRequested;
         long received, read, written;
         double inRate, readRate, writeRate;
 
-        Job(String title, String initialFile, Task<?> task, boolean singleTransfer, boolean canCancel) {
+        Job(String title, String initialFile, Task<?> task, boolean singleTransfer, boolean canCancel, Runnable onCancel) {
             this.task = task;
             this.initialFile = initialFile;
             this.singleTransfer = singleTransfer;
             countsFiles = !singleTransfer && canCancel;
-            cancel = iconButton("取消任务", "task-cancel", 12, () -> {
-                if (thread == null || !active()) return;
-                cancelRequested = true;
-                state.setText("正在取消……");
-                cancelState();
-                thread.interrupt();
-            });
+            this.onCancel = onCancel;
+            cancel = iconButton("取消任务", "task-cancel", 12, this::requestCancel);
             var line = new HBox(8, state);
             line.setAlignment(Pos.CENTER_LEFT);
             state.setMaxWidth(Double.MAX_VALUE);
@@ -286,8 +292,24 @@ final class TaskMonitor {
             var terminal = javafx.beans.binding.Bindings.createBooleanBinding(() -> !active(), task.stateProperty());
             delete.visibleProperty().bind(terminal);
             delete.managedProperty().bind(terminal);
-            line.getChildren().addAll(cancel, delete);
-            card = PclCard.fixed(title, line);
+            stages.getStyleClass().add("task-stage-list");
+            stages.setVisible(false);
+            stages.setManaged(false);
+            card = PclCard.fixed(title, line, stages);
+            card.getStyleClass().add("task-card");
+            var actions = new HBox(cancel, delete);
+            actions.setAlignment(Pos.CENTER_RIGHT);
+            actions.getStyleClass().add("task-card-actions");
+            card.setHeaderContent(actions);
+        }
+
+        private void requestCancel() {
+            if (thread == null || !active() || cancelRequested) return;
+            cancelRequested = true;
+            state.setText("正在取消……");
+            cancelState();
+            onCancel.run();
+            thread.interrupt();
         }
 
         boolean active() {
@@ -300,6 +322,11 @@ final class TaskMonitor {
         String file() { return io.file().isBlank() ? initialFile : io.file(); }
 
         double progress() {
+            var stages = io.steps();
+            if (!stages.isEmpty()) {
+                if (task.getState() == Worker.State.SUCCEEDED) return 1;
+                return stages.stream().mapToDouble(step -> Math.max(0, step.progress())).average().orElse(0);
+            }
             double progress = task.getProgress();
             return progress >= 0 ? progress : singleTransfer ? io.fileProgress() : -1;
         }
@@ -323,6 +350,48 @@ final class TaskMonitor {
                 case RUNNING -> cancelRequested ? "正在取消……" : runningText();
             };
             state.setText(text);
+            var next = io.steps();
+            if (!next.equals(displayedSteps) || !active()) {
+                displayedSteps = next;
+                stages.getChildren().setAll(next.stream().map(step -> {
+                    boolean failed = task.getState() == Worker.State.FAILED && !cancelRequested;
+                    boolean stopped = cancelRequested || task.getState() == Worker.State.CANCELLED;
+                    String marker = step.progress() >= 1 ? "✓" : step.progress() < 0 ? "•••"
+                            : failed ? "×" : stopped ? "—" : String.format(Locale.ROOT, "%.0f%%", step.progress() * 100);
+                    var value = label(marker, "task-stage-marker");
+                    value.setMinSize(50, 26);
+                    value.setPrefSize(50, 26);
+                    value.setMaxSize(50, 26);
+                    value.setAlignment(Pos.TOP_CENTER);
+                    if (step.progress() >= 1 || step.progress() < 0) {
+                        boolean complete = step.progress() >= 1;
+                        var path = new javafx.scene.shape.SVGPath();
+                        // PageSpeedLeft uses these paths, with a 50 px marker column and 26 px rows.
+                        path.setContent(complete
+                                ? "M23.7501,33.25 L34.8334,44.3333 52.2499,22.1668 56.9999,26.9168 34.8334,53.8333 19.0001,38 Z"
+                                : "M5,0 a5,5 360 1 0 0,0.0001 m15,0 a5,5 360 1 0 0,0.0001 m15,0 a5,5 360 1 0 0,0.0001 Z");
+                        var bounds = path.getLayoutBounds();
+                        path.getTransforms().add(new javafx.scene.transform.Scale(
+                                (complete ? 15 : 18) / bounds.getWidth(), (complete ? 16 : 6) / bounds.getHeight()));
+                        path.fillProperty().bind(value.textFillProperty());
+                        value.setGraphic(new javafx.scene.Group(path));
+                        value.setContentDisplay(javafx.scene.control.ContentDisplay.GRAPHIC_ONLY);
+                        value.setPadding(new Insets(complete ? 3 : 7, 0, 0, 0));
+                    }
+                    var description = label(step.title(), "task-stage-description");
+                    description.setMinWidth(0);
+                    HBox.setHgrow(description, Priority.ALWAYS);
+                    var row = new HBox(value, description);
+                    row.setAlignment(Pos.TOP_LEFT);
+                    return row;
+                }).toList());
+                stages.setVisible(!next.isEmpty());
+                stages.setManaged(!next.isEmpty());
+                // Retain a failure or cancellation explanation below the individual stages.
+                boolean showState = next.isEmpty() || !active() && task.getState() != Worker.State.SUCCEEDED;
+                state.getParent().setVisible(showState);
+                state.getParent().setManaged(showState);
+            }
             cancelState();
         }
 

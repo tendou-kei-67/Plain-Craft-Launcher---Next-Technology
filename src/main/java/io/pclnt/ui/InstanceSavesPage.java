@@ -304,22 +304,35 @@ final class InstanceSavesPage {
         var graphic = new HBox(8, icon, caption);
         graphic.setAlignment(Pos.CENTER_LEFT);
         var details = new Button(null, graphic);
-        details.getStyleClass().add("help-row");
+        details.getStyleClass().addAll("help-row", "instance-save-entry");
         details.setAccessibleText(save.name() + " · 详情");
         details.setAlignment(Pos.CENTER_LEFT);
         details.setMaxWidth(Double.MAX_VALUE);
         details.setOnAction(event -> details(save));
         HBox.setHgrow(details, Priority.ALWAYS);
-        var row = new HBox(2, details,
+        var actions = new HBox(2,
                 iconButton("打开文件位置", "lucide/folder-open", 16, () -> open(save.directory())),
                 iconButton("删除", "lucide/trash-2", 16, () -> trash(save)),
                 iconButton("复制存档", "lucide/copy", 16, () -> copy(save)),
                 iconButton("详情", "lucide/info", 16, () -> details(save)));
+        if (quickPlayEnabled && Files.isRegularFile(save.directory().resolve("level.dat"), NOFOLLOW_LINKS)) {
+            actions.getChildren().add(iconButton("快捷启动", "lucide/play", 16, () -> quickPlay.accept(save.name())));
+        }
+        actions.setAlignment(Pos.CENTER_RIGHT);
+        for (var control : actions.getChildren()) {
+            var button = (Button) control;
+            button.setMinSize(25, 25);
+            button.setPrefSize(25, 25);
+            button.setMaxSize(25, 25);
+        }
+        var row = new HBox(2, details, actions);
+        row.getStyleClass().add("instance-save-row");
+        row.setMinHeight(42);
+        row.setPrefHeight(42);
+        row.setMaxHeight(42);
         row.setAlignment(Pos.CENTER_LEFT);
         row.disableProperty().bind(working);
-        if (quickPlayEnabled && Files.isRegularFile(save.directory().resolve("level.dat"), NOFOLLOW_LINKS)) {
-            row.getChildren().add(iconButton("快捷启动", "lucide/play", 16, () -> quickPlay.accept(save.name())));
-        }
+        UiMotion.revealActions(row, actions, 18, 42, 72);
         return row;
     }
 
@@ -354,8 +367,15 @@ final class InstanceSavesPage {
     }
 
     private void open(Path path) {
-        if (Files.isDirectory(path, NOFOLLOW_LINKS)) links.showDocument(path.toUri().toASCIIString());
-        else report("存档文件夹不存在");
+        if (!Files.isDirectory(path, NOFOLLOW_LINKS)) {
+            report("存档文件夹不存在");
+            return;
+        }
+        try {
+            FileManager.open(path);
+        } catch (IOException failure) {
+            notifications.post("无法打开存档文件夹：" + VanillaDownloadPage.message(failure), Notifications.Kind.ERROR);
+        }
     }
 
     private void copy(Save save) {

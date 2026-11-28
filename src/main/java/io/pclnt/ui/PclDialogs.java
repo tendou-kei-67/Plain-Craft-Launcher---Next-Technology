@@ -78,7 +78,11 @@ final class PclDialogs {
     }
 
     static boolean confirm(Node owner, String title, String message) {
-        return waitForMessage(owner, title, message, false, ButtonType.OK, ButtonType.CANCEL) == ButtonType.OK;
+        return confirm(owner, title, message, false);
+    }
+
+    static boolean confirm(Node owner, String title, String message, boolean warning) {
+        return waitForMessage(owner, title, message, warning, ButtonType.OK, ButtonType.CANCEL) == ButtonType.OK;
     }
 
     static void message(Node owner, String title, String message, boolean warning) {
@@ -265,7 +269,7 @@ final class PclDialogs {
             return;
         }
         if (shortcut) {
-            if (firstPress) {
+            if (firstPress && !active.buttons.isEmpty()) {
                 (code == KeyCode.ENTER ? active.buttons.getFirst() : active.buttons.getLast()).fire();
             }
             event.consume();
@@ -332,7 +336,7 @@ final class PclDialogs {
                 var button = new Button(type == ButtonType.OK ? "确定" : type == ButtonType.CANCEL ? "取消" : type.getText());
                 button.getStyleClass().addAll("outline-button", "pcl-dialog-button");
                 if (buttons.isEmpty() && (warning || types.size() > 1)) {
-                    button.getStyleClass().add(warning ? "pcl-dialog-danger" : "accent-button");
+                    button.getStyleClass().add(warning ? "danger-button" : "accent-button");
                     if (disabled != null) button.disableProperty().bind(disabled);
                 }
                 UiMotion.installPress(button);
@@ -340,7 +344,7 @@ final class PclDialogs {
                 buttons.add(button);
                 buttonRow.getChildren().add(button);
             }
-            this.focus = focus == null ? buttons.getFirst() : focus;
+            this.focus = focus != null ? focus : buttons.isEmpty() ? overlay : buttons.getFirst();
             card.getChildren().addAll(heading, line, scroll, buttonRow);
         }
 

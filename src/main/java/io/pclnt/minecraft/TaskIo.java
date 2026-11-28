@@ -10,19 +10,29 @@ import java.nio.ByteBuffer;
 import java.nio.file.OpenOption;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.LinkedHashMap;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Flow;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.LongAdder;
 
 /** Byte counts for launcher-owned transfers and file streams, scoped to the task that opened them. */
 public final class TaskIo {
     private static final InheritableThreadLocal<Counter> CURRENT = new InheritableThreadLocal<>();
+    private static final java.util.concurrent.ScheduledExecutorService DOWNLOAD_REQUESTS =
+            Executors.newSingleThreadScheduledExecutor(Thread.ofPlatform().daemon().name("pcl-nt-download-limit").factory());
+    private static long downloadBytesPerSecond;
+    private static long reservedUntil = System.nanoTime();
 
     public static final class Counter {
         private final LongAdder received = new LongAdder(), read = new LongAdder(), written = new LongAdder();
         private final LongAdder transfers = new LongAdder();
         private volatile Transfer current;
+        private final LinkedHashMap<String, Step> steps = new LinkedHashMap<>();
+
+        public synchronized List<Step> steps() { return List.copyOf(steps.values()); }
 
         public long received() { return received.sum(); }
         public long read() { return read.sum(); }
@@ -33,6 +43,16 @@ public final class TaskIo {
             var transfer = current;
             return transfer == null || transfer.size <= 0 ? -1 : Math.min(1, transfer.bytes.sum() / (double) transfer.size);
         }
+    }
+
+    public record Step(String id, String title, double progress) {}
+
+    /** A negative progress denotes a queued stage. Stage updates also work from download workers. */
+    public static void stage(String id, String title, int completed, int total) {
+        var counter = CURRENT.get();
+        if (counter == null) return;
+        double progress = completed < 0 ? -1 : total <= 0 ? 0 : Math.clamp(completed / (double) total, 0, 1);
+        synchronized (counter) { counter.steps.put(id, new Step(id, title, progress)); }
     }
 
     private record Transfer(String name, long size, LongAdder bytes) {
@@ -57,6 +77,26 @@ public final class TaskIo {
         if (counter != null) counter.current = new Transfer(file.getFileName().toString(), -1);
     }
 
+    public static synchronized void setDownloadSpeedLimit(long bytesPerSecond) {
+        if (downloadBytesPerSecond == bytesPerSecond) return;
+        downloadBytesPerSecond = bytesPerSecond;
+        reservedUntil = System.nanoTime();
+    }
+
+    private static synchronized long reserveDownloadBytes(long bytes) {
+        if (downloadBytesPerSecond <= 0) return 0;
+        long now = System.nanoTime();
+        if (reservedUntil - now < 0) reservedUntil = now;
+        reservedUntil += Math.ceilDiv(bytes * 1_000_000_000L, downloadBytesPerSecond);
+        return reservedUntil;
+    }
+
+    private static synchronized long availableDownloadDelay(long until) {
+        return downloadBytesPerSecond <= 0 ? 0 : Math.max(0, until - System.nanoTime());
+    }
+
+    static synchronized boolean limitedDownload() { return downloadBytesPerSecond > 0; }
+
     public static HttpResponse.BodyHandler<Path> download(Path staging, Path target, OpenOption... options) {
         return download(staging, target.getFileName().toString(), options);
     }
@@ -65,22 +105,30 @@ public final class TaskIo {
         var handler = options.length == 0 ? HttpResponse.BodyHandlers.ofFile(staging)
                 : HttpResponse.BodyHandlers.ofFile(staging, options);
         var counter = CURRENT.get();
-        if (counter == null) return handler;
-        counter.current = new Transfer(name, -1);
+        if (counter != null) counter.current = new Transfer(name, -1);
         return info -> {
             var transfer = new Transfer(name,
                     info.headers().firstValueAsLong("Content-Length").orElse(-1));
-            counter.current = transfer;
+            if (counter != null) counter.current = transfer;
             var delegate = handler.apply(info);
             return new HttpResponse.BodySubscriber<Path>() {
                 private final AtomicBoolean active = new AtomicBoolean();
+                private Flow.Subscription upstream;
+                private long requestAfter;
+                private long demand;
+                private boolean requested;
+                private boolean receiving;
 
                 @Override public CompletionStage<Path> getBody() { return delegate.getBody(); }
                 @Override public void onSubscribe(Flow.Subscription subscription) {
+                    upstream = subscription;
                     active.set(true);
-                    counter.transfers.increment();
+                    if (counter != null) counter.transfers.increment();
                     delegate.onSubscribe(new Flow.Subscription() {
-                        @Override public void request(long count) { subscription.request(count); }
+                        @Override public void request(long count) {
+                            if (count <= 0) subscription.request(count);
+                            else increaseDemand(count);
+                        }
                         @Override public void cancel() {
                             finish();
                             subscription.cancel();
@@ -98,14 +146,39 @@ public final class TaskIo {
                 @Override public void onNext(List<ByteBuffer> buffers) {
                     long count = 0;
                     for (var buffer : buffers) count += buffer.remaining();
-                    counter.received.add(count);
+                    synchronized (this) {
+                        receiving = true;
+                        requested = false;
+                        requestAfter = reserveDownloadBytes(count);
+                    }
+                    if (counter != null) counter.received.add(count);
                     delegate.onNext(buffers);
-                    counter.written.add(count);
+                    if (counter != null) counter.written.add(count);
                     transfer.bytes.add(count);
+                    synchronized (this) {
+                        receiving = false;
+                        requestNext();
+                    }
+                }
+
+                private synchronized void increaseDemand(long count) {
+                    demand = count > Long.MAX_VALUE - demand ? Long.MAX_VALUE : demand + count;
+                    requestNext();
+                }
+
+                private void requestNext() {
+                    if (requested || receiving || demand == 0 || !active.get()) return;
+                    requested = true;
+                    if (demand != Long.MAX_VALUE) demand--;
+                    long wait = availableDownloadDelay(requestAfter);
+                    if (wait == 0) upstream.request(1);
+                    else DOWNLOAD_REQUESTS.schedule(() -> {
+                        if (active.get()) upstream.request(1);
+                    }, wait, TimeUnit.NANOSECONDS);
                 }
 
                 private void finish() {
-                    if (active.compareAndSet(true, false)) counter.transfers.decrement();
+                    if (active.compareAndSet(true, false) && counter != null) counter.transfers.decrement();
                 }
             };
         };

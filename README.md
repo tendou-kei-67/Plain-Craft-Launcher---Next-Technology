@@ -25,39 +25,23 @@ mvn javafx:run
 
 开发目标包括 Windows、macOS、Ubuntu/Debian 系 Linux 和 Arch 系 Linux。在 Linux 桌面运行 JavaFX 21 需要 GTK 3。JavaFX 的本机库由 Maven 按运行平台解析。
 
-## 打包为多平台 jar
+## 打包为多平台 JAR
 
-`pom.xml` 用 `maven-shade-plugin` 生成自包含 jar：应用类、`src/main/resources` 资源、Gson、JNA 以及对应平台的 JavaFX 运行时（含本机库）都在 jar 内，目标电脑只需要 Java 21 或更高版本，不必单独安装 JavaFX。`PCL-2/`、`PCL-CE/` 不参与 Maven 打包（只打包 `src/main`），因此不会进入 jar。
+在 IntelliJ IDEA 中以 Maven 项目打开 `pom.xml`，将 Maven Runner 的 JRE 设为项目的 JDK 21 或更新版本。在右上角的运行配置下拉框选择 **Package JARs (all platforms)** 并点击运行。产物写入 `dist/<版本>/`。Windows 使用系统自带的 PowerShell，macOS 和 Linux 上执行打包需要 PATH 中有 PowerShell 7 的 `pwsh`。
 
-构建当前平台：
+脚本会生成 Windows x64、macOS Intel、macOS Apple 芯片、Ubuntu/Debian x64、Arch Linux x64 和 Linux ARM64 的 JAR。两个 Linux x64 文件使用同一个构建，按发行版分别命名。每个 JAR 都包含启动器图标和对应架构的 JavaFX 本机库，文件管理器按系统的 JAR 文件关联显示图标。
 
-```sh
-mvn package
-```
-
-产物为 `target/pcl-nt-0.1.0-SNAPSHOT-<平台>.jar`，例如 Windows x64 上是 `target/pcl-nt-0.1.0-SNAPSHOT-windows-x64.jar`。
-
-构建全部平台（Windows x64、Linux x64、Linux ARM64、macOS Intel、macOS Apple 芯片）并把产物复制到 `dist/`：
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\tools\package-multi-platform.ps1
-```
-
-脚本会依次以 `-Djavafx.platform=win|linux|linux-aarch64|mac|mac-aarch64` 交叉构建，检查每个 jar 是否包含 `io/pclnt/Main.class` 和该平台的原生库（`glass.dll`、`libglass.so` 或 `libglass.dylib`），并在 `dist/` 生成不含 `PCL-2`、`PCL-CE` 的源码包 `PCL-NT-0.1.0-SNAPSHOT-sources.zip`（加 `-NoSources` 可跳过）。也可以只构建部分平台：
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\tools\package-multi-platform.ps1 -Platform linux-x64,macos-arm64
-```
-
-运行：
+运行时使用对应架构的 Java 21 或更新版本。Linux 桌面还需要 GTK 3。以 Windows x64 为例：
 
 ```sh
-java -jar PCL-NT-0.1.0-SNAPSHOT-windows-x64.jar
+java -jar dist/0.0.1-Alpha1.5/PCL-NT-0.0.1-Alpha1.5-windows-x64.jar
 ```
 
-在 IntelliJ IDEA 中，Maven 工具窗口的 `pcl-nt → Lifecycle → package`，或运行配置 **Package JAR (host)**，会构建当前平台的 jar；全部平台请在 IDEA 的 Terminal 中运行上面的脚本。
+IDEA 的 **Package JAR (host)** 配置或 `mvn package` 可以单独构建当前平台，产物在 `target/`。也可以在 PowerShell 中指定脚本的构建目标：
 
-说明：jar 的 `Main-Class` 是 `io.pclnt.Main`，它再调用 `LauncherApp`，这样 `java -jar` 才能直接启动。JavaFX 以 classpath 方式加载，启动时控制台会输出一条 `Unsupported JavaFX configuration: classes were loaded from 'unnamed module'` 警告，可以忽略。macOS 上如果双击 jar 被 Gatekeeper 拦截，可在终端执行 `java -jar ...`，或右键选择「打开」。
+```powershell
+& ./tools/package-multi-platform.ps1 -Platform linux-x64,macos-arm64 -NoSources
+```
 
 「更多」默认进入帮助。分类和正文随应用打包，配图直接显示在正文中；来自原版网站的配图需要联网。文档来自 PCL 原版，涉及原版启动器的操作可能与 PCL-NT 不同。保留原版开源版的百宝箱说明。反馈和新功能投票的地址暂时留空，点击只会提示「网址尚未配置」；之后可在 `MorePage.java` 中分别填写 `FEEDBACK_URL` 和 `VOTE_URL`。
 

@@ -124,7 +124,12 @@ final class GameFolderSidebar {
                     post("文件夹名称已更新为 " + value + "！");
                 })),
                 item("打开", "folder-open", () -> {
-                    if (available(path)) links.showDocument(path.toUri().toASCIIString());
+                    if (available(path)) {
+                        try { FileManager.open(path); }
+                        catch (IOException error) {
+                            notifications.post("无法打开文件夹：" + VanillaDownloadPage.message(error), Notifications.Kind.ERROR);
+                        }
+                    }
                 }),
                 item("刷新", "folder-refresh", () -> {
                     if (path.equals(folders.active()) && allow("刷新") && available(path)) activate.accept(path);

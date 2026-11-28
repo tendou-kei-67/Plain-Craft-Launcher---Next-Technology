@@ -30,7 +30,8 @@ public final class ModpackInstaller {
     private static final long MAX_OVERRIDES = 2L * 1024 * 1024 * 1024;
     private static final Set<String> DOWNLOAD_HOSTS = Set.of("cdn.modrinth.com", "github.com",
             "raw.githubusercontent.com", "gitlab.com", "release-assets.githubusercontent.com",
-            "objects.githubusercontent.com", "github-releases.githubusercontent.com");
+            "objects.githubusercontent.com", "github-releases.githubusercontent.com",
+            "media.forgecdn.net", "edge.forgecdn.net", "mediafiles.forgecdn.net");
     private final HttpClient client;
     private final VanillaInstaller vanilla;
     private final CommunityResources resources;
@@ -45,8 +46,11 @@ public final class ModpackInstaller {
     public record Pack(String name, String minecraft, String loader, String loaderVersion, List<String> optionalFiles) {}
 
     public Pack inspect(Path archive) throws IOException {
-        try (var zip = new ZipFile(archive.toFile())) {
+        try (var source = openPack(archive); var zip = new ZipFile(source.path().toFile())) {
             return manifest(zip).pack();
+        } catch (InterruptedException stopped) {
+            Thread.currentThread().interrupt();
+            throw new IOException("读取整合包已取消", stopped);
         }
     }
 
@@ -57,7 +61,7 @@ public final class ModpackInstaller {
         var cache = vanilla.root().resolve(".pcl-nt-cache");
         Files.createDirectories(cache);
         var staging = Files.createTempDirectory(cache, "mrpack-");
-        try (var zip = new ZipFile(archive.toFile())) {
+        try (var source = openPack(archive); var zip = new ZipFile(source.path().toFile())) {
             var manifest = manifest(zip);
             var pack = manifest.pack();
             if (!pack.optionalFiles().containsAll(optional)) throw new IOException("可选文件与整合包索引不匹配");
@@ -110,6 +114,42 @@ public final class ModpackInstaller {
     }
 
     private record Manifest(Pack pack, boolean curseForge, List<CurseReference> references, String overrides) {}
+
+    private record PackSource(Path path, boolean temporary) implements AutoCloseable {
+        @Override public void close() throws IOException {
+            if (temporary) Files.deleteIfExists(path);
+        }
+    }
+
+    private PackSource openPack(Path archive) throws IOException, InterruptedException {
+        try (var zip = new ZipFile(archive.toFile())) {
+            if (zip.getEntry("modrinth.index.json") != null || zip.getEntry("manifest.json") != null)
+                return new PackSource(archive, false);
+            var inner = zip.getEntry("modpack.mrpack");
+            if (inner == null || inner.isDirectory()) return new PackSource(archive, false);
+            if (inner.getSize() > MAX_OVERRIDES) throw new IOException("内嵌整合包超过大小限制");
+            var cache = vanilla.root().resolve(".pcl-nt-cache");
+            Files.createDirectories(cache);
+            var temp = Files.createTempFile(cache, "wrapped-", ".mrpack");
+            boolean ready = false;
+            try {
+                try (var input = zip.getInputStream(inner); var output = TaskIo.write(Files.newOutputStream(temp))) {
+                    long remaining = MAX_OVERRIDES;
+                    var buffer = new byte[64 * 1024];
+                    for (int count; (count = input.read(buffer)) != -1;) {
+                        if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+                        remaining -= count;
+                        if (remaining < 0) throw new IOException("内嵌整合包超过大小限制");
+                        output.write(buffer, 0, count);
+                    }
+                }
+                ready = true;
+                return new PackSource(temp, true);
+            } finally {
+                if (!ready) Files.deleteIfExists(temp);
+            }
+        }
+    }
 
     private static Manifest manifest(ZipFile zip) throws IOException {
         if (zip.getEntry("modrinth.index.json") != null) return new Manifest(parse(zip), false, List.of(), "");
@@ -224,8 +264,7 @@ public final class ModpackInstaller {
         if (pack.loader().isEmpty()) return vanilla.install(game, progress);
         var forge = new ForgeInstaller(client, vanilla);
         var distribution = "forge".equals(pack.loader()) ? ForgeInstaller.Distribution.FORGE : ForgeInstaller.Distribution.NEOFORGE;
-        var release = forge.releases(distribution, game.id()).stream().filter(item ->
-                item.version().equals(pack.loaderVersion()) || item.coordinate().equals(pack.loaderVersion()))
+        var release = forge.releases(distribution, game.id()).stream().filter(item -> item.matches(game.id(), pack.loaderVersion()))
                 .findFirst().orElseThrow(() -> new IOException("找不到整合包要求的 " + pack.loader() + " " + pack.loaderVersion()));
         return forge.install(game, release, progress);
     }
@@ -312,9 +351,7 @@ public final class ModpackInstaller {
 
     private void download(URI address, Path target) throws IOException, InterruptedException {
         for (int redirects = 0; redirects <= 5; redirects++) {
-            if (!"https".equalsIgnoreCase(address.getScheme()) || address.getHost() == null
-                    || !DOWNLOAD_HOSTS.contains(address.getHost().toLowerCase(Locale.ROOT)) || address.getUserInfo() != null
-                    || address.getPort() != -1 && address.getPort() != 443) {
+            if (!allowedDownload(address)) {
                 throw new IOException("文件使用不受支持的整合包下载地址");
             }
             var request = HttpRequest.newBuilder(address).timeout(Duration.ofMinutes(5))
@@ -386,7 +423,13 @@ public final class ModpackInstaller {
         return target;
     }
 
-    private static void validateRelativePath(String relative) throws IOException {
+    static boolean allowedDownload(URI address) {
+        return "https".equalsIgnoreCase(address.getScheme()) && address.getHost() != null
+                && DOWNLOAD_HOSTS.contains(address.getHost().toLowerCase(Locale.ROOT)) && address.getUserInfo() == null
+                && (address.getPort() == -1 || address.getPort() == 443);
+    }
+
+    static void validateRelativePath(String relative) throws IOException {
         for (String part : relative.split("/", -1)) {
             if (part.equals(".") || part.equals("..")) throw new IOException("整合包文件路径无效：" + relative);
             ResourceDestination.suggestedName(CommunityResources.Kind.MODPACK, part);

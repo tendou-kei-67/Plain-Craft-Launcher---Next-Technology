@@ -1,5 +1,7 @@
 package io.pclnt;
 
+import io.pclnt.ui.WindowsMemory;
+
 /**
  * Entry point used by the packaged jar.
  *
@@ -14,6 +16,9 @@ public final class Main {
     }
 
     public static void main(String[] args) {
+        if (args.length > 0 && "--memory".equals(args[0])) {
+            System.exit(WindowsMemory.runCommand());
+        }
         LauncherApp.main(args);
     }
 }

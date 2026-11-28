@@ -5,9 +5,11 @@ import io.pclnt.minecraft.CommunityResources.Filter;
 import io.pclnt.minecraft.CommunityResources.Kind;
 import io.pclnt.minecraft.CommunityResources.Project;
 import io.pclnt.minecraft.CommunityResources.Source;
+import io.pclnt.minecraft.ModDependencies;
 import io.pclnt.minecraft.ResourceDestination;
 import io.pclnt.minecraft.VanillaInstaller;
 import io.pclnt.minecraft.VanillaInstaller.Instance;
+import io.pclnt.minecraft.WorldArchiveInstaller;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.io.BufferedReader;
@@ -21,7 +23,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.Callable;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.IntSupplier;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import javafx.application.HostServices;
@@ -30,6 +34,11 @@ import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.ButtonBase;
+import javafx.scene.control.ButtonType;
+import javafx.scene.control.ButtonBar;
+import javafx.scene.control.CheckBox;
+import javafx.scene.control.RadioButton;
+import javafx.scene.control.ToggleGroup;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.TextField;
@@ -41,6 +50,7 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.stage.FileChooser;
+import javafx.stage.DirectoryChooser;
 
 import static io.pclnt.ui.LauncherController.content;
 import static io.pclnt.ui.LauncherController.label;
@@ -50,6 +60,7 @@ final class CommunityResourcePage {
     private static final int PAGE_SIZE = 20;
     private static final String ANY_VERSION = "全部 (也可自行输入)";
     private static final Category ALL = new Category("全部", "", "", "item");
+    private static final ButtonType CONTINUE = new ButtonType("继续", ButtonBar.ButtonData.OK_DONE);
     private record Category(String name, String curse, String modrinth, String layout) {
         @Override public String toString() { return name; }
     }
@@ -77,10 +88,13 @@ final class CommunityResourcePage {
     private final VanillaInstaller installer;
     private final Supplier<Instance> selectedInstance;
     private final Predicate<String> isolated;
+    private final BooleanSupplier autoInstallDependencies;
+    private final IntSupplier quickDownloadBehavior;
     private final Consumer<CommunityResources.File> installPack;
     private final Consumer<Boolean> transferActive;
     private final TaskMonitor tasks;
     private final ResourceFavorites favorites;
+    private final AppearanceOptions appearance;
     private final ViewTransition details = new ViewTransition(new StackPane(), ViewTransition.Type.CONTENT);
     private final ComboBox<Origin> source = new ComboBox<>();
     private final ComboBox<String> loader = new ComboBox<>();
@@ -95,14 +109,26 @@ final class CommunityResourcePage {
     private boolean opened;
     private boolean searchVisible = true;
     private boolean preparingSave;
+    private boolean checkingQuickDownload;
     private Path datapackWorld;
     private final Map<Kind, Path> lastFolders = new java.util.EnumMap<>(Kind.class);
 
     CommunityResourcePage(CommunityResources resources, Notifications notifications, HostServices links, Kind kind,
                           VanillaInstaller installer, Supplier<Instance> selectedInstance, Predicate<String> isolated,
+                          BooleanSupplier autoInstallDependencies, IntSupplier quickDownloadBehavior,
                           Consumer<CommunityResources.File> installPack, Runnable importPack,
                           Consumer<Boolean> transferActive, TaskMonitor tasks, DetailTitle titleBar,
                           ResourceFavorites favorites) {
+        this(resources, notifications, links, kind, installer, selectedInstance, isolated, autoInstallDependencies,
+                quickDownloadBehavior, installPack, importPack, transferActive, tasks, titleBar, favorites, null);
+    }
+
+    CommunityResourcePage(CommunityResources resources, Notifications notifications, HostServices links, Kind kind,
+                          VanillaInstaller installer, Supplier<Instance> selectedInstance, Predicate<String> isolated,
+                          BooleanSupplier autoInstallDependencies, IntSupplier quickDownloadBehavior,
+                          Consumer<CommunityResources.File> installPack, Runnable importPack,
+                          Consumer<Boolean> transferActive, TaskMonitor tasks, DetailTitle titleBar,
+                          ResourceFavorites favorites, AppearanceOptions appearance) {
         this.resources = resources;
         this.notifications = notifications;
         this.links = links;
@@ -110,15 +136,30 @@ final class CommunityResourcePage {
         this.installer = installer;
         this.selectedInstance = selectedInstance;
         this.isolated = isolated;
+        this.autoInstallDependencies = autoInstallDependencies;
+        this.quickDownloadBehavior = quickDownloadBehavior;
         this.installPack = installPack;
         this.transferActive = transferActive;
         this.tasks = tasks;
         this.titleBar = titleBar;
         this.favorites = favorites;
+        this.appearance = appearance;
         var curse = new Origin("CurseForge", Source.CURSEFORGE);
         source.getItems().setAll(kind == Kind.WORLD ? List.of(curse)
                 : List.of(new Origin("全部", null), curse, new Origin("Modrinth", Source.MODRINTH)));
         loader.getItems().setAll("任意 Mod 加载器", "Forge", "NeoForge", "Fabric", "LiteLoader");
+        if (appearance != null) {
+            Runnable updateQuilt = () -> {
+                if (appearance.hideQuilt.get()) {
+                    if ("Quilt".equals(loader.getValue())) loader.getSelectionModel().selectFirst();
+                    loader.getItems().remove("Quilt");
+                } else if (!loader.getItems().contains("Quilt")) {
+                    loader.getItems().add("Quilt");
+                }
+            };
+            updateQuilt.run();
+            appearance.hideQuilt.addListener((obs, old, value) -> updateQuilt.run());
+        }
         category.getItems().setAll(readCategories(kind));
         category.setCellFactory(list -> new ListCell<>() {
             @Override protected void updateItem(Category item, boolean empty) {
@@ -209,6 +250,16 @@ final class CommunityResourcePage {
         if (details.host().getScene() != null) openSearchIfNeeded();
     }
 
+    void searchForInstance(String gameVersion, String modLoader) {
+        if (!gameVersion.isBlank()) {
+            version.setValue(gameVersion);
+            version.getEditor().setText(gameVersion);
+        }
+        loader.getItems().stream().filter(value -> value.equalsIgnoreCase(modLoader)).findFirst()
+                .ifPresent(value -> loader.getSelectionModel().select(value));
+        search();
+    }
+
     void showFavorite(ResourceFavorites.Entry entry, Runnable returnTo) {
         searchVisible = false;
         showProject(entry.project(), entry.kind(), new Filter("", "", ""), returnTo);
@@ -237,7 +288,22 @@ final class CommunityResourcePage {
         search();
     }
 
+    private static final Map<Kind, List<Category>> CATEGORIES = new java.util.concurrent.ConcurrentHashMap<>();
+
     private static List<Category> readCategories(Kind kind) {
+        return CATEGORIES.computeIfAbsent(kind, CommunityResourcePage::loadCategories);
+    }
+
+    static List<String> categoryNames(Kind kind, Project project) {
+        var names = readCategories(kind);
+        return project.categories().stream().filter(tag -> !tag.isBlank()).map(tag -> {
+            if (project.source() != Source.MODRINTH) return tag;
+            return names.stream().filter(category -> tag.equalsIgnoreCase(category.modrinth()))
+                    .map(Category::name).findFirst().orElse(tag);
+        }).distinct().toList();
+    }
+
+    private static List<Category> loadCategories(Kind kind) {
         var items = new ArrayList<Category>();
         items.add(ALL);
         var stream = CommunityResourcePage.class.getResourceAsStream("community-categories.tsv");
@@ -252,7 +318,7 @@ final class CommunityResourcePage {
         } catch (IOException failure) {
             throw new java.io.UncheckedIOException(failure);
         }
-        return items;
+        return List.copyOf(items);
     }
 
     private void reset() {
@@ -337,7 +403,9 @@ final class CommunityResourcePage {
         var projectView = content(introCard, alternate, filterCard, files);
         titleBar.show(project.localizedTitle(), returnTo);
         details.show(projectView);
-        load(files, () -> projectFileViews(resources.projectFiles(project), project.source(), resourceKind, filter), views -> {
+        boolean hideQuilt = appearance != null && appearance.hideQuilt.get();
+        load(files, () -> projectFileViews(visibleFiles(resources.projectFiles(project), hideQuilt),
+                project.source(), resourceKind, filter), views -> {
             Consumer<Project> openDependency = dependency -> showProject(dependency, null, filter, () -> {
                 details.show(projectView);
                 titleBar.show(project.localizedTitle(), returnTo);
@@ -473,7 +541,7 @@ final class CommunityResourcePage {
             description.add("更新于 " + file.published().atZone(java.time.ZoneId.systemDefault()).toLocalDate());
         }
         var entry = row(file.name(), String.join(" · ", description),
-                PclArtwork.image("resource-icons/" + badge + ".png", 28), () -> download(file, resourceKind));
+                PclArtwork.image("resource-icons/" + badge + ".png", 28), () -> download(project, file, resourceKind, false));
         var filePage = resources.filePage(project, file);
         if (file.url() == null) {
             entry.setOnAction(event -> {
@@ -491,9 +559,14 @@ final class CommunityResourcePage {
             entry.setOnAction(event -> installPack.accept(file));
             actions.getChildren().add(button("安装整合包", () -> installPack.accept(file)));
         }
+        if (resourceKind == Kind.WORLD && file.url() != null && name.endsWith(".zip")) {
+            entry.setOnAction(event -> download(project, file, resourceKind, true));
+            actions.getChildren().add(button("安装世界", () -> download(project, file, resourceKind, true)));
+        }
         if (filePage != null) actions.getChildren().add(fileAction("查看更新日志", "lucide/scroll-text",
                 () -> links.showDocument(filePage.toString())));
-        if (file.url() != null) actions.getChildren().add(fileAction("另存为", "resource-save", () -> download(file, resourceKind)));
+        if (file.url() != null) actions.getChildren().add(fileAction("另存为", "resource-save",
+                () -> download(project, file, resourceKind, false)));
         return actions;
     }
 
@@ -521,7 +594,7 @@ final class CommunityResourcePage {
         Thread.startVirtualThread(task);
     }
 
-    private void download(CommunityResources.File file, Kind resourceKind) {
+    private void download(Project project, CommunityResources.File file, Kind resourceKind, boolean installWorld) {
         if (preparingSave) return;
         preparingSave = true;
         transferActive.accept(true);
@@ -538,10 +611,10 @@ final class CommunityResourcePage {
             }
         };
         prepare.setOnSucceeded(event -> {
-            destinationReady(file, resourceKind, prepare.getValue(), false, world);
+            destinationReady(project, file, resourceKind, prepare.getValue(), false, world, installWorld);
         });
         prepare.setOnFailed(event -> {
-            destinationReady(file, resourceKind, null, true, world);
+            destinationReady(project, file, resourceKind, null, true, world, installWorld);
         });
         prepare.setOnCancelled(event -> {
             preparingSave = false;
@@ -550,7 +623,8 @@ final class CommunityResourcePage {
         Thread.startVirtualThread(prepare);
     }
 
-    private void destinationReady(CommunityResources.File file, Kind resourceKind, Path folder, boolean failed, Path world) {
+    private void destinationReady(Project project, CommunityResources.File file, Kind resourceKind, Path folder,
+                                  boolean failed, Path world, boolean installWorld) {
         boolean started = false;
         try {
             if (details.host().getScene() == null) return;
@@ -560,19 +634,28 @@ final class CommunityResourcePage {
                 return;
             }
             if (failed) notifications.post("无法读取实例目录，请手动选择保存位置。", Notifications.Kind.INFO);
-            started = chooseDestination(file, resourceKind, folder, world == null);
+            else if (installWorld && installer.root().equals(folder)) {
+                notifications.post("未找到兼容的游戏实例，请选择目标实例的 saves 文件夹。", Notifications.Kind.INFO);
+            }
+            started = chooseDestination(project, file, resourceKind, folder, world == null, installWorld);
         } finally {
             preparingSave = false;
             if (!started) transferActive.accept(false);
         }
     }
 
-    private boolean chooseDestination(CommunityResources.File file, Kind resourceKind, Path folder, boolean remember) {
+    private boolean chooseDestination(Project project, CommunityResources.File file, Kind resourceKind, Path folder,
+                                      boolean remember, boolean installWorld) {
         var picker = new FileChooser();
-        picker.setTitle("选择保存位置");
+        picker.setTitle(installWorld ? "选择世界安装位置 (saves 文件夹)" : "选择保存位置");
+        if (installWorld) picker.getExtensionFilters().add(new FileChooser.ExtensionFilter("世界文件", "*.zip"));
+        if (resourceKind == Kind.MOD) {
+            boolean liteMod = file.name().toLowerCase(Locale.ROOT).endsWith(".litemod");
+            picker.getExtensionFilters().add(new FileChooser.ExtensionFilter("模组文件", liteMod ? "*.litemod" : "*.jar"));
+        }
         if (folder != null && Files.isDirectory(folder)) picker.setInitialDirectory(folder.toFile());
         try {
-            picker.setInitialFileName(ResourceDestination.suggestedName(resourceKind, file.name()));
+            picker.setInitialFileName(suggestedName(resourceKind, project, file, filenameStyle()));
         } catch (java.io.IOException ignored) {
             // The user can choose a valid local name if the source supplies an invalid one.
         }
@@ -580,28 +663,155 @@ final class CommunityResourcePage {
         if (output == null) return false;
         var target = output.toPath().toAbsolutePath().normalize();
         if (remember) lastFolders.put(resourceKind, target.getParent());
+        if (installWorld) {
+            installWorld(file, target);
+            return true;
+        }
         if (Files.exists(target)) {
             notifications.post("目标文件已存在，请选择其他文件名。", Notifications.Kind.ERROR);
             return false;
         }
+        if (resourceKind == Kind.MOD && autoInstallDependencies.getAsBoolean() && !file.dependencies().isEmpty()) {
+            resolveModDownload(project, file, target);
+        } else {
+            downloadFile(file, target, List.of());
+        }
+        return true;
+    }
+
+    private int filenameStyle() { return appearance == null ? 4 : appearance.translatedFilenameStyle.get(); }
+
+    private static List<CommunityResources.File> visibleFiles(List<CommunityResources.File> files, boolean hideQuilt) {
+        return !hideQuilt ? files : files.stream().filter(file -> !file.loaders().equals(List.of("quilt"))).toList();
+    }
+
+    private static String suggestedName(Kind kind, Project project, CommunityResources.File file, int style) throws IOException {
+        String original = ResourceDestination.suggestedName(kind, file.name());
+        String translation = project.localizedTitle();
+        if (style == 4 || translation.equals(project.title())) return original;
+        translation = translation.replaceAll("[\\p{Cntrl}<>:\"/\\\\|?*]", "").strip();
+        if (translation.isEmpty()) return original;
+        if (translation.length() > 36) translation = translation.substring(0, translation.offsetByCodePoints(0,
+                Math.min(36, translation.codePointCount(0, translation.length()))));
+        int dot = original.lastIndexOf('.');
+        String name = dot > 0 ? original.substring(0, dot) : original;
+        String suffix = dot > 0 ? original.substring(dot) : "";
+        return ResourceDestination.suggestedName(kind, switch (style) {
+            case 0 -> "【" + translation + "】" + original;
+            case 1 -> "[" + translation + "] " + original;
+            case 2 -> translation + "-" + original;
+            case 3 -> name + "-" + translation + suffix;
+            default -> original;
+        });
+    }
+
+    private void resolveModDownload(Project project, CommunityResources.File file, Path target) {
+        var owner = details.host().getScene().getRoot();
+        var selected = selectedInstance.get();
+        var cancelled = new javafx.beans.property.SimpleBooleanProperty();
+        var resolve = new Task<ModDependencies.Plan>() {
+            @Override protected ModDependencies.Plan call() throws Exception {
+                return ModDependencies.resolve(resources, project, file, target, installer, selected, isolated);
+            }
+        };
+        var proceed = new ButtonType("继续下载", ButtonBar.ButtonData.OK_DONE);
+        resolve.setOnSucceeded(event -> {
+            if (cancelled.get() || !owner.getScene().getWindow().isShowing()) {
+                transferActive.accept(false);
+                return;
+            }
+            var plan = resolve.getValue();
+            if (!plan.missing().isEmpty()) {
+                String missing = plan.missing().stream().map(item -> "- " + item.source() + " " + item.project() + "："
+                        + item.reason()).collect(java.util.stream.Collectors.joining("\n"));
+                PclDialogs.openMessage(owner, "无法安装必需前置", "以下必需前置无法解析：\n\n" + missing, true,
+                        choice -> completeModDownload(file, target, choice, proceed, plan.downloads()), proceed, ButtonType.CANCEL);
+            } else if (!plan.downloads().isEmpty()) {
+                String downloads = plan.downloads().stream().map(item ->
+                        "- " + item.project().localizedTitle() + "（" + item.project().source() + "）- " + item.file().name())
+                        .collect(java.util.stream.Collectors.joining("\n"));
+                var include = new ButtonType("安装模组与必需前置", ButtonBar.ButtonData.OK_DONE);
+                var skip = new ButtonType("仅下载模组本体（不建议）");
+                var cancel = new ButtonType("取消安装", ButtonBar.ButtonData.CANCEL_CLOSE);
+                PclDialogs.openMessage(owner, "安装模组前置确认", "此模组需要以下必需前置：\n\n" + downloads, false,
+                        choice -> {
+                            if (choice == skip) downloadFile(file, target, List.of());
+                            else completeModDownload(file, target, choice, include, plan.downloads());
+                        }, include, skip, cancel);
+            } else {
+                downloadFile(file, target, List.of());
+            }
+        });
+        resolve.setOnFailed(event -> {
+            if (cancelled.get() || resolve.getException() instanceof InterruptedException
+                    || !owner.getScene().getWindow().isShowing()) {
+                transferActive.accept(false);
+                return;
+            }
+            PclDialogs.openMessage(owner, "前置解析失败", "无法解析模组前置，将仅下载模组本体。\n"
+                            + VanillaDownloadPage.message(resolve.getException()), true,
+                    choice -> completeModDownload(file, target, choice, proceed, List.of()), proceed, ButtonType.CANCEL);
+        });
+        resolve.setOnCancelled(event -> transferActive.accept(false));
+        tasks.start("检查模组前置 " + file.name(), file.name(), resolve, false, true, () -> cancelled.set(true));
+    }
+
+    private void completeModDownload(CommunityResources.File file, Path target, ButtonType choice, ButtonType proceed,
+                                     List<ModDependencies.Download> dependencies) {
+        if (choice == proceed) downloadFile(file, target, dependencies);
+        else transferActive.accept(false);
+    }
+
+    private void downloadFile(CommunityResources.File file, Path target, List<ModDependencies.Download> dependencies) {
         var task = new Task<Void>() {
             @Override protected Void call() throws Exception {
-                resources.download(file, target);
+                Files.createDirectories(target.getParent());
+                if (Files.exists(target, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                    throw new IOException("目标文件已存在：" + target.getFileName());
+                }
+                if (dependencies.isEmpty()) resources.download(file, target);
+                else ModDependencies.download(resources, file, target, dependencies);
                 return null;
             }
         };
         notifications.post("正在下载 " + file.name(), Notifications.Kind.INFO);
         task.setOnSucceeded(event -> {
             transferActive.accept(false);
-            notifications.post("已下载 " + file.name(), Notifications.Kind.SUCCESS);
+            notifications.post("已下载 " + file.name() + (dependencies.isEmpty() ? "" : " 及必需前置"), Notifications.Kind.SUCCESS);
         });
         task.setOnFailed(event -> {
             transferActive.accept(false);
-            notifications.post("下载失败：" + VanillaDownloadPage.message(task.getException()), Notifications.Kind.ERROR);
+            if (task.getException() instanceof InterruptedException) {
+                notifications.post("已取消下载 " + file.name(), Notifications.Kind.INFO);
+            } else {
+                notifications.post("下载失败：" + VanillaDownloadPage.message(task.getException()), Notifications.Kind.ERROR);
+            }
         });
         task.setOnCancelled(event -> transferActive.accept(false));
-        tasks.start("下载 " + file.name(), file.name(), task, true, true);
-        return true;
+        tasks.start("下载 " + file.name(), file.name(), task, dependencies.isEmpty(), true);
+    }
+
+    private void installWorld(CommunityResources.File file, Path target) {
+        var task = new Task<List<Path>>() {
+            @Override protected List<Path> call() throws IOException, InterruptedException {
+                return WorldArchiveInstaller.install(resources, file, target);
+            }
+        };
+        task.setOnSucceeded(event -> {
+            transferActive.accept(false);
+            String worlds = task.getValue().stream().map(path -> path.getFileName().toString())
+                    .collect(java.util.stream.Collectors.joining("、"));
+            notifications.post("已安装世界：" + worlds, Notifications.Kind.SUCCESS);
+        });
+        task.setOnFailed(event -> {
+            transferActive.accept(false);
+            if (task.getException() instanceof InterruptedException) {
+                notifications.post("已取消安装世界", Notifications.Kind.INFO);
+            } else {
+                notifications.post("安装世界失败：" + VanillaDownloadPage.message(task.getException()), Notifications.Kind.ERROR);
+            }
+        });
+        tasks.start("安装世界 " + file.title(), file.name(), task, false, true);
     }
 
     Node projectRow(Project project, Runnable action, Node... actions) {
@@ -626,7 +836,147 @@ final class CommunityResourcePage {
     }
 
     private Node[] rowActions(Project project, Kind kind) {
-        return new Node[]{translateButton(project, false), favoriteButton(project, kind, false)};
+        var translate = translateButton(project, false);
+        var favorite = favoriteButton(project, kind, false);
+        if (!QuickResourceDownload.supports(kind)) return new Node[]{translate, favorite};
+        var quick = TaskMonitor.iconButton(QuickResourceDownload.TOOLTIP, "lucide/download", 16,
+                () -> quickDownload(project, kind));
+        return new Node[]{quick, favorite, translate};
+    }
+
+    private void quickDownload(Project project, Kind kind) {
+        if (checkingQuickDownload) return;
+        checkingQuickDownload = true;
+        notifications.post("正在获取资源版本信息，请稍候……", Notifications.Kind.INFO);
+        boolean hideQuilt = appearance != null && appearance.hideQuilt.get();
+        int style = filenameStyle();
+        quickCheck(project, () -> QuickResourceDownload.available(project, kind,
+                visibleFiles(resources.projectFiles(project), hideQuilt)), files -> {
+            if (files.isEmpty()) {
+                notifications.post("未找到可下载的文件", Notifications.Kind.INFO);
+                return;
+            }
+            int behavior = quickDownloadBehavior.getAsInt();
+            if (behavior == 0) behavior = chooseQuickBehavior();
+            if (behavior == 3) {
+                var picker = new DirectoryChooser();
+                picker.setTitle("请选择保存位置");
+                var folder = picker.showDialog(details.host().getScene().getWindow());
+                if (folder != null) {
+                    try {
+                        var file = files.getFirst();
+                        var name = suggestedName(kind, project, file, style);
+                        startQuickDownload(kind, new QuickResourceDownload.Target(file, folder.toPath().resolve(name)));
+                    } catch (IOException invalidFileName) {
+                        quickFailure(invalidFileName);
+                    }
+                }
+            } else if (behavior == 1 || behavior == 2) {
+                quickDownloadToInstances(project, kind, files, behavior == 1);
+            }
+        }, () -> checkingQuickDownload = false);
+    }
+
+    private int chooseQuickBehavior() {
+        var group = new ToggleGroup();
+        var choices = new VBox(8);
+        var labels = List.of("下载到当前选中实例", "选择实例…", "选择一个文件夹…");
+        for (int i = 0; i < labels.size(); i++) {
+            var option = new RadioButton(labels.get(i));
+            option.setUserData(i + 1);
+            option.setToggleGroup(group);
+            AppearanceControlMotion.install(option);
+            choices.getChildren().add(option);
+        }
+        var result = PclDialogs.waitForForm(details.host(), "选择下载方式", choices,
+                group.selectedToggleProperty().isNull(), null, CONTINUE, ButtonType.CANCEL);
+        return result == CONTINUE ? (int) group.getSelectedToggle().getUserData() : 0;
+    }
+
+    private void quickDownloadToInstances(Project project, Kind kind, List<CommunityResources.File> files, boolean onlyCurrent) {
+        var current = selectedInstance.get();
+        if (onlyCurrent && current == null) {
+            notifications.post("当前未选中任何 Minecraft 实例", Notifications.Kind.INFO);
+            return;
+        }
+        int style = filenameStyle();
+        quickCheck(project, () -> {
+                    var targets = QuickResourceDownload.targets(installer, current, kind, project, files, onlyCurrent, isolated);
+                    var named = new java.util.LinkedHashMap<Instance, QuickResourceDownload.Target>();
+                    for (var entry : targets.entrySet()) {
+                        var target = entry.getValue();
+                        String name = suggestedName(kind, project, target.file(), style);
+                        named.put(entry.getKey(), new QuickResourceDownload.Target(target.file(), target.path().resolveSibling(name)));
+                    }
+                    return named;
+                },
+                targets -> {
+                    if (targets.isEmpty()) {
+                        notifications.post(onlyCurrent ? "未找到适用于该实例的版本" : "没有与该资源兼容的 Minecraft 实例",
+                                Notifications.Kind.INFO);
+                    } else if (onlyCurrent) {
+                        startQuickDownload(kind, targets.get(current));
+                    } else {
+                        chooseQuickInstances(kind, targets);
+                    }
+                }, () -> {});
+    }
+
+    private void chooseQuickInstances(Kind kind, Map<Instance, QuickResourceDownload.Target> targets) {
+        var choices = new VBox(8);
+        var options = new LinkedHashMap<CheckBox, QuickResourceDownload.Target>();
+        targets.forEach((instance, target) -> {
+            var option = new CheckBox(instance.id());
+            AppearanceControlMotion.install(option);
+            options.put(option, target);
+            choices.getChildren().add(option);
+        });
+        var disabled = javafx.beans.binding.Bindings.createBooleanBinding(
+                () -> options.keySet().stream().noneMatch(CheckBox::isSelected),
+                options.keySet().stream().map(CheckBox::selectedProperty).toArray(javafx.beans.Observable[]::new));
+        var result = PclDialogs.waitForForm(details.host(), "选择要下载到的 Minecraft 实例", choices,
+                disabled, null, CONTINUE, ButtonType.CANCEL);
+        if (result != CONTINUE) return;
+        var started = new java.util.HashSet<Path>();
+        options.forEach((option, target) -> {
+            if (option.isSelected() && started.add(target.path())) startQuickDownload(kind, target);
+        });
+    }
+
+    private void startQuickDownload(Kind kind, QuickResourceDownload.Target target) {
+        transferActive.accept(true);
+        if (kind == Kind.WORLD) installWorld(target.file(), target.path());
+        else downloadFile(target.file(), target.path(), List.of());
+    }
+
+    private <T> void quickCheck(Project project, Callable<T> work, Consumer<T> complete, Runnable finished) {
+        var owner = details.host().getScene().getWindow();
+        var cancelled = new javafx.beans.property.SimpleBooleanProperty();
+        var task = new Task<T>() {
+            @Override protected T call() throws Exception { return work.call(); }
+        };
+        transferActive.accept(true);
+        Runnable release = () -> {
+            transferActive.accept(false);
+            finished.run();
+        };
+        task.setOnSucceeded(event -> {
+            try {
+                if (!cancelled.get() && owner.isShowing() && details.host().getScene() != null) complete.accept(task.getValue());
+            } finally {
+                release.run();
+            }
+        });
+        task.setOnFailed(event -> {
+            release.run();
+            if (!cancelled.get()) quickFailure(task.getException());
+        });
+        task.setOnCancelled(event -> release.run());
+        tasks.start("获取资源版本 " + project.title(), project.title(), task, false, true, () -> cancelled.set(true));
+    }
+
+    private void quickFailure(Throwable error) {
+        notifications.post("快速下载失败：" + VanillaDownloadPage.message(error), Notifications.Kind.ERROR);
     }
 
     private javafx.scene.control.Button favoriteButton(Project project, Kind kind, boolean text) {

@@ -14,6 +14,7 @@ import javafx.stage.StageStyle;
 public final class LauncherApp extends Application {
     public static final String NAME = "PCL-NT";
     public static final String FULL_NAME = "Plain Craft Launcher - Next Technology";
+    private LauncherController controller;
 
     @Override
     public void start(Stage stage) throws IOException {
@@ -33,8 +34,12 @@ public final class LauncherApp extends Application {
         stage.setMinWidth(810);
         stage.setMinHeight(470);
         stage.setScene(scene);
-        LauncherController controller = loader.getController();
+        controller = loader.getController();
         controller.showWindow(stage, getHostServices());
+    }
+
+    @Override public void stop() {
+        if (controller != null) controller.dispose();
     }
 
     public static void main(String[] args) {

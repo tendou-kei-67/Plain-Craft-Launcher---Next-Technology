@@ -12,11 +12,30 @@ public record LaunchOptions(int memoryMode, int memorySlider, int gcMode, String
                             String gameArguments, int windowMode, int width, int height,
                             int initialMemorySlider, boolean lockMemory, boolean isolated,
                             List<PreLaunchCommand> preLaunchCommands, String windowTitle, String versionInfo,
-                            int processPriority, int preferredIpStack) {
+                            int processPriority, int preferredIpStack, boolean useJavaExe, String classpathHead,
+                            boolean autoGameLanguage, boolean ignoreJavaCompatibility, boolean debugLogging) {
     public record PreLaunchCommand(String command, boolean waitForExit) {}
 
     public LaunchOptions {
         preLaunchCommands = List.copyOf(preLaunchCommands);
+    }
+
+    public LaunchOptions(int memoryMode, int memorySlider, int gcMode, String javaPath, String jvmArguments,
+                         String gameArguments, int windowMode, int width, int height, int initialMemorySlider,
+                         boolean lockMemory, boolean isolated, List<PreLaunchCommand> preLaunchCommands,
+                         String windowTitle, String versionInfo, int processPriority, int preferredIpStack, boolean useJavaExe) {
+        this(memoryMode, memorySlider, gcMode, javaPath, jvmArguments, gameArguments, windowMode, width, height,
+                initialMemorySlider, lockMemory, isolated, preLaunchCommands, windowTitle, versionInfo,
+                processPriority, preferredIpStack, useJavaExe, "", false, false, false);
+    }
+
+    public LaunchOptions(int memoryMode, int memorySlider, int gcMode, String javaPath, String jvmArguments,
+                         String gameArguments, int windowMode, int width, int height, int initialMemorySlider,
+                         boolean lockMemory, boolean isolated, List<PreLaunchCommand> preLaunchCommands,
+                         String windowTitle, String versionInfo, int processPriority, int preferredIpStack) {
+        this(memoryMode, memorySlider, gcMode, javaPath, jvmArguments, gameArguments, windowMode, width, height,
+                initialMemorySlider, lockMemory, isolated, preLaunchCommands, windowTitle, versionInfo,
+                processPriority, preferredIpStack, false);
     }
 
     public LaunchOptions(int memoryMode, int memorySlider, int gcMode, String javaPath, String jvmArguments,
@@ -148,6 +167,15 @@ public record LaunchOptions(int memoryMode, int memorySlider, int gcMode, String
                 default -> amount / (1024 * 1024);
             };
         } catch (NumberFormatException | ArithmeticException ignored) {
+            return fallback;
+        }
+    }
+
+    public static long configuredMaximumMiB(String arguments, int fallback) {
+        try {
+            return splitArguments(arguments).reversed().stream().filter(argument -> argument.startsWith("-Xmx"))
+                    .findFirst().map(argument -> heapLimitMiB(argument.substring(4), fallback)).orElse((long) fallback);
+        } catch (IOException incomplete) {
             return fallback;
         }
     }

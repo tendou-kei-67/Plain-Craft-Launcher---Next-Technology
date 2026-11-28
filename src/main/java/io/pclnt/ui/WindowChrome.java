@@ -89,6 +89,8 @@ final class WindowChrome {
         stage.setIconified(true);
     }
 
+    boolean closing() { return closing; }
+
     void close() {
         if (closing) {
             return;

@@ -1,8 +1,8 @@
 package io.pclnt.minecraft;
 
-import java.io.ByteArrayInputStream;
+import io.pclnt.minecraft.JavaNbt.Nbt;
+import io.pclnt.minecraft.JavaNbt.Tag;
 import java.io.ByteArrayOutputStream;
-import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -17,13 +17,9 @@ import java.nio.file.attribute.FileTime;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
-import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
-import java.util.zip.InflaterInputStream;
 
 import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 import static java.nio.file.StandardCopyOption.ATOMIC_MOVE;
@@ -261,26 +257,9 @@ public final class WorldSave {
     }
 
     private static Nbt nbt(Path file) throws IOException {
-        if (!Files.isRegularFile(file, NOFOLLOW_LINKS)) throw new IOException("找不到 " + file.getFileName());
-        byte[] bytes;
-        try (var buffered = new java.io.BufferedInputStream(Files.newInputStream(file, NOFOLLOW_LINKS))) {
-            buffered.mark(2);
-            int first = buffered.read(), second = buffered.read();
-            buffered.reset();
-            try (var stream = first == 0x1f && second == 0x8b ? new GZIPInputStream(buffered)
-                    : first == 0x78 && second >= 0 && ((first << 8) + second) % 31 == 0
-                    ? new InflaterInputStream(buffered) : buffered) {
-                bytes = stream.readNBytes(MAX_NBT_BYTES + 1);
-            }
-        }
-        if (bytes.length > MAX_NBT_BYTES) throw new IOException("存档元数据过大");
-        var reader = new Reader(bytes);
-        if (reader.in.readUnsignedByte() != 10) throw new IOException("无效的 NBT 根标签");
-        reader.in.readUTF();
-        return new Nbt(bytes, reader.tag(10, 0, true));
+        return JavaNbt.read(file, MAX_NBT_BYTES);
     }
 
-    private record Nbt(byte[] bytes, Tag root) {}
     private record Document(byte[] bytes, Tag data, boolean backup) {}
     private record Change(int start, int end, byte[] bytes) {}
 
@@ -296,101 +275,4 @@ public final class WorldSave {
         }
     }
 
-    private record Tag(int type, int start, int end, Map<String, Tag> children) {
-        Tag child(String name) { return children.get(name); }
-
-        Integer integer(ByteBuffer bytes, String name) {
-            var tag = child(name);
-            return tag != null && tag.type == 3 ? bytes.getInt(tag.start) : null;
-        }
-
-        Integer byteInt(ByteBuffer bytes, String name) {
-            var tag = child(name);
-            return tag != null && tag.type == 1 ? (int) bytes.get(tag.start) : null;
-        }
-
-        Long longValue(ByteBuffer bytes, String name) {
-            var tag = child(name);
-            return tag != null && tag.type == 4 ? bytes.getLong(tag.start) : null;
-        }
-
-        String string(byte[] bytes, String name) throws IOException {
-            var tag = child(name);
-            if (tag == null || tag.type != 8) return null;
-            return new DataInputStream(new ByteArrayInputStream(bytes, tag.start, tag.end - tag.start)).readUTF();
-        }
-    }
-
-    private static final class Reader {
-        private final DataInputStream in;
-        private final int length;
-        private int tagCount;
-
-        Reader(byte[] bytes) {
-            in = new DataInputStream(new ByteArrayInputStream(bytes));
-            length = bytes.length;
-        }
-
-        Tag tag(int type, int depth, boolean index) throws IOException {
-            if (depth > 64 || ++tagCount > 500_000) throw new IOException("存档 NBT 结构过于复杂");
-            int start = length - in.available();
-            Map<String, Tag> children = Map.of();
-            switch (type) {
-                case 1 -> in.skipNBytes(1);
-                case 2 -> in.skipNBytes(2);
-                case 3, 5 -> in.skipNBytes(4);
-                case 4, 6 -> in.skipNBytes(8);
-                case 7 -> in.skipNBytes(arraySize(1));
-                case 8 -> {
-                    if (index) in.readUTF();
-                    else in.skipNBytes(in.readUnsignedShort());
-                }
-                case 9 -> list(depth);
-                case 10 -> children = compound(depth, index);
-                case 11 -> in.skipNBytes(arraySize(4));
-                case 12 -> in.skipNBytes(arraySize(8));
-                default -> throw new IOException("无效的 NBT 标签类型 " + type);
-            }
-            return index ? new Tag(type, start, length - in.available(), children) : null;
-        }
-
-        private void list(int depth) throws IOException {
-            int type = in.readUnsignedByte(), size = in.readInt();
-            if (size <= 0) return;
-            int width = switch (type) {
-                case 1 -> 1;
-                case 2 -> 2;
-                case 3, 5 -> 4;
-                case 4, 6 -> 8;
-                default -> 0;
-            };
-            if (width != 0) {
-                in.skipNBytes((long) size * width);
-                return;
-            }
-            if (size > in.available() || type == 0 || type > 12) throw new IOException("无效的 NBT 列表");
-            for (int index = 0; index < size; index++) tag(type, depth + 1, false);
-        }
-
-        private Map<String, Tag> compound(int depth, boolean index) throws IOException {
-            Map<String, Tag> children = index ? new HashMap<>() : Map.of();
-            for (int type; (type = in.readUnsignedByte()) != 0;) {
-                if (index && depth < 3) {
-                    String name = in.readUTF();
-                    if (children.putIfAbsent(name, tag(type, depth + 1, true)) != null)
-                        throw new IOException("NBT 中有重复标签：" + name);
-                } else {
-                    in.skipNBytes(in.readUnsignedShort());
-                    tag(type, depth + 1, false);
-                }
-            }
-            return children;
-        }
-
-        private long arraySize(int width) throws IOException {
-            int length = in.readInt();
-            if (length < 0) throw new IOException("无效的 NBT 数组");
-            return (long) length * width;
-        }
-    }
 }

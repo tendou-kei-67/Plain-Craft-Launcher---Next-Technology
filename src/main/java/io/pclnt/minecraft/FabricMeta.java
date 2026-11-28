@@ -11,10 +11,17 @@ import java.util.List;
 
 public final class FabricMeta {
     private static final String LOADERS = "https://meta.fabricmc.net/v2/versions/loader/";
+    private static final String LEGACY_LOADERS = "https://meta.legacyfabric.net/v2/versions/loader/";
     private final HttpClient client;
+    private final boolean legacy;
 
     public FabricMeta(HttpClient client) {
+        this(client, false);
+    }
+
+    public FabricMeta(HttpClient client, boolean legacy) {
         this.client = client;
+        this.legacy = legacy;
     }
 
     public record Loader(String version, boolean stable) {
@@ -24,7 +31,7 @@ public final class FabricMeta {
     }
 
     public List<Loader> loaders(String game) throws IOException, InterruptedException {
-        var loaders = DownloadMirrors.read(client, URI.create(LOADERS + gameSegment(game)),
+        var loaders = DownloadMirrors.read(client, URI.create((legacy ? LEGACY_LOADERS : LOADERS) + gameSegment(game)),
                 body -> JsonParser.parseString(body).getAsJsonArray().asList().stream().map(entry -> {
                     var loader = entry.getAsJsonObject().getAsJsonObject("loader");
                     return new Loader(loader.get("version").getAsString(), loader.get("stable").getAsBoolean());
@@ -33,7 +40,7 @@ public final class FabricMeta {
     }
 
     JsonObject profile(String game, Loader loader) throws IOException, InterruptedException {
-        var uri = URI.create(LOADERS + gameSegment(game) + "/" + segment(loader.version()) + "/profile/json");
+        var uri = URI.create((legacy ? LEGACY_LOADERS : LOADERS) + gameSegment(game) + "/" + segment(loader.version()) + "/profile/json");
         var response = DownloadMirrors.read(client, uri, body -> {
             var profile = JsonParser.parseString(body).getAsJsonObject();
             if (!profile.has("libraries") || !profile.has("mainClass") || !profile.has("id")) {

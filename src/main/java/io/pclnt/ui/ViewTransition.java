@@ -30,6 +30,8 @@ final class ViewTransition {
     ViewTransition(StackPane host, Type type) {
         this.host = host;
         this.type = type;
+        // Measure the viewport independently of the pages being swapped inside it.
+        host.setMinSize(0, 0);
         host.getProperties().put(ViewTransition.class, this);
         var clip = new Rectangle();
         clip.widthProperty().bind(host.widthProperty());
@@ -146,7 +148,7 @@ final class ViewTransition {
         if (sidebar == null) {
             return;
         }
-        if (sidebar instanceof VBox items) {
+        if (sidebarItems(sidebar) instanceof VBox items) {
             int delay = 0;
             var visible = items.getChildren().stream().filter(Node::isManaged).toList();
             int count = visible.size();
@@ -211,6 +213,10 @@ final class ViewTransition {
         return view instanceof BorderPane pane ? pane.getLeft() : null;
     }
 
+    private static Node sidebarItems(Node sidebar) {
+        return sidebar instanceof ScrollPane scroll ? scroll.getContent() : sidebar;
+    }
+
     private static double sidebarWidth(Node view) {
         return sidebar(view) instanceof Region region && region.isManaged() ? region.prefWidth(-1) : 0;
     }
@@ -238,7 +244,7 @@ final class ViewTransition {
         if (right != null && right.getProperties().get(ViewTransition.class) instanceof ViewTransition child) {
             return child.displayed;
         }
-        return right;
+        return right instanceof BorderPane pane && pane.getCenter() instanceof ScrollPane ? pane.getCenter() : right;
     }
 
     private static void settleChild(Node view) {
@@ -285,7 +291,7 @@ final class ViewTransition {
             scrollbar.setTranslateX(0);
         }
         var left = sidebar(view);
-        if (left instanceof VBox items) {
+        if (sidebarItems(left) instanceof VBox items) {
             items.getChildren().forEach(ViewTransition::reset);
         } else if (left != null) {
             reset(left);

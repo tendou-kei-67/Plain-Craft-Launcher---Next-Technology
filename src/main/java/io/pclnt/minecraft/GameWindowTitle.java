@@ -6,12 +6,15 @@ import com.sun.jna.WString;
 import com.sun.jna.ptr.IntByReference;
 import com.sun.jna.win32.StdCallLibrary;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 
 final class GameWindowTitle {
     private static final Set<String> GAME_CLASSES = Set.of("GLFW30", "LWJGL", "SDL_app", "SunAwtFrame");
     private static final int WM_SETTEXT = 0x000c;
     private static final int SMTO_ABORTIFHUNG = 0x0002;
+    private static final int SW_MAXIMIZE = 3;
+    private static final ConcurrentHashMap<Process, Pointer> RENAMED_WINDOWS = new ConcurrentHashMap<>();
 
     public interface WindowVisitor extends StdCallLibrary.StdCallCallback {
         boolean visit(Pointer window, Pointer data);
@@ -23,45 +26,82 @@ final class GameWindowTitle {
         int GetWindowThreadProcessId(Pointer window, IntByReference pid);
         int GetClassNameW(Pointer window, char[] buffer, int capacity);
         int GetWindowTextW(Pointer window, char[] buffer, int capacity);
+        boolean ShowWindowAsync(Pointer window, int command);
         Pointer SendMessageTimeoutW(Pointer window, int message, Pointer wParam, WString text, int flags,
                                     int timeout, Pointer result);
     }
 
     private GameWindowTitle() {}
 
-    static void watch(Process process, Supplier<String> title) {
+    private record Window(Pointer handle, String title) {}
+
+    private static final class NativeWindows {
+        private static final User32 USER = Native.load("user32", User32.class);
+    }
+
+    static boolean visible(Process process) {
+        return find(process) != null;
+    }
+
+    private static Window find(Process process) {
+        var user = NativeWindows.USER;
+        var owner = new IntByReference();
+        var buffer = new char[512];
+        var found = new Window[1];
+        user.EnumWindows((handle, data) -> {
+            if (!process.isAlive()) return false;
+            if (!user.IsWindowVisible(handle) || user.GetWindowThreadProcessId(handle, owner) == 0
+                    || Integer.toUnsignedLong(owner.getValue()) != process.pid()) return true;
+            int length = user.GetClassNameW(handle, buffer, buffer.length);
+            if (!GAME_CLASSES.contains(new String(buffer, 0, length))) return true;
+            length = user.GetWindowTextW(handle, buffer, buffer.length);
+            String title = new String(buffer, 0, length);
+            if (!handle.equals(RENAMED_WINDOWS.get(process)) && !GameWindowDetection.isGameTitle(title)) return true;
+            found[0] = new Window(handle, title);
+            return false;
+        }, null);
+        return found[0];
+    }
+
+    static void watch(Process process, Supplier<String> title, boolean maximize) {
         // The loop calls native code and never touches the JavaFX application thread.
         Thread.ofVirtual().name("Minecraft window title " + process.pid()).start(() -> {
             try {
-                var user = Native.load("user32", User32.class);
-                var owner = new IntByReference();
-                var buffer = new char[512];
-                while (process.isAlive()) {
-                    String desired = title.get();
-                    user.EnumWindows((window, data) -> {
-                        if (!process.isAlive()) return false;
-                        if (!user.IsWindowVisible(window)
-                                || user.GetWindowThreadProcessId(window, owner) == 0
-                                || Integer.toUnsignedLong(owner.getValue()) != process.pid()) return true;
-                        int length = user.GetClassNameW(window, buffer, buffer.length);
-                        if (!GAME_CLASSES.contains(new String(buffer, 0, length))) return true;
-                        length = user.GetWindowTextW(window, buffer, buffer.length);
-                        String current = new String(buffer, 0, length);
-                        if (current.isBlank() || current.startsWith("GLFW") || current.endsWith("Hidden Utility Window")) {
-                            return true;
+                boolean pendingMaximize = maximize;
+                long maximizeAt = 0;
+                Pointer pendingWindow = null;
+                while (process.isAlive() && (title != null || pendingMaximize)) {
+                    var window = find(process);
+                    if (window != null) {
+                        if (pendingMaximize) {
+                            if (!window.handle().equals(pendingWindow)) {
+                                pendingWindow = window.handle();
+                                maximizeAt = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(2);
+                            } else if (System.nanoTime() >= maximizeAt) {
+                                NativeWindows.USER.ShowWindowAsync(window.handle(), SW_MAXIMIZE);
+                                pendingMaximize = false;
+                            }
                         }
-                        if (!current.equals(desired)) {
-                            user.SendMessageTimeoutW(window, WM_SETTEXT, null, new WString(desired),
-                                    SMTO_ABORTIFHUNG, 100, null);
+                        if (title != null && !pendingMaximize) {
+                            String desired = title.get();
+                            if (!window.title().equals(desired)) {
+                                // Keep recognizing this verified HWND even if the custom title looks like a splash.
+                                RENAMED_WINDOWS.put(process, window.handle());
+                                NativeWindows.USER.SendMessageTimeoutW(window.handle(), WM_SETTEXT, null, new WString(desired),
+                                        SMTO_ABORTIFHUNG, 100, null);
+                            }
                         }
-                        return false;
-                    }, null);
+                    } else {
+                        pendingWindow = null;
+                    }
                     Thread.sleep(200);
                 }
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
             } catch (LinkageError | RuntimeException error) {
-                System.getLogger(GameWindowTitle.class.getName()).log(System.Logger.Level.WARNING, "无法修改游戏窗口标题", error);
+                System.getLogger(GameWindowTitle.class.getName()).log(System.Logger.Level.WARNING, "无法调整 Minecraft 窗口", error);
+            } finally {
+                if (title != null) RENAMED_WINDOWS.remove(process);
             }
         });
     }

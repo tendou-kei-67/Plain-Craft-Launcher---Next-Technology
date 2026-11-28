@@ -4,6 +4,7 @@
 <?import javafx.scene.control.Label?>
 <?import javafx.scene.control.ToggleButton?>
 <?import javafx.scene.control.ToggleGroup?>
+<?import javafx.geometry.Insets?>
 <?import javafx.scene.layout.BorderPane?>
 <?import javafx.scene.layout.HBox?>
 <?import javafx.scene.layout.Region?>
@@ -47,13 +48,15 @@
         </BorderPane>
     </fx:define>
 
-    <BorderPane fx:id="frame" styleClass="launcher">
+    <BorderPane fx:id="frame" styleClass="launcher" minWidth="0" minHeight="0">
         <top>
             <StackPane fx:id="titleBar" styleClass="title-bar">
                 <Label fx:id="brand" text="-NT" accessibleText="PCL-NT" styleClass="brand-name"
                        mouseTransparent="true" snapToPixel="false"
-                       StackPane.alignment="CENTER_LEFT"/>
-                <HBox fx:id="titleNavigation" alignment="CENTER" spacing="10" maxWidth="-Infinity" translateX="-3">
+                       StackPane.alignment="CENTER_LEFT">
+                    <StackPane.margin><Insets left="18"/></StackPane.margin>
+                </Label>
+                <HBox fx:id="titleNavigation" alignment="CENTER" spacing="10" maxWidth="-Infinity">
                     <ToggleButton fx:id="launchTab" text="启动" toggleGroup="$navigation"
                                   styleClass="title-pill" onAction="#showLaunch"/>
                     <ToggleButton fx:id="downloadTab" text="下载" toggleGroup="$navigation"
@@ -71,6 +74,7 @@
                 </HBox>
                 <HBox alignment="CENTER_RIGHT" spacing="4" maxWidth="-Infinity"
                       StackPane.alignment="CENTER_RIGHT">
+                    <StackPane.margin><Insets right="12"/></StackPane.margin>
                     <Button fx:id="notificationButton" accessibleText="通知中心" styleClass="window-button"/>
                     <Button fx:id="minimizeButton" accessibleText="最小化" styleClass="window-button" onAction="#minimize"/>
                     <Button fx:id="closeButton" accessibleText="关闭" styleClass="window-button, close-button" onAction="#close"/>

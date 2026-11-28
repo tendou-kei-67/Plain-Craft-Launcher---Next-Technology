@@ -27,7 +27,7 @@ import static io.pclnt.ui.VanillaDownloadPage.button;
 
 /** JavaFX counterpart of the PCL-CE server query and result controls. */
 final class ServerQueryTool {
-    private static final String ICON = "reference-icons/default-server.png";
+    static final String ICON = "reference-icons/default-server.png";
     private static final String PNG_HEADER = "data:image/png;base64,";
     private static final List<String> PALETTE = List.of("#000000", "#0000aa", "#00aa00", "#00aaaa",
             "#aa0000", "#aa00aa", "#ffaa00", "#aaaaaa", "#555555", "#5555ff", "#55ff55",
@@ -42,7 +42,6 @@ final class ServerQueryTool {
         COLORS = Map.copyOf(colors);
     }
 
-    private static final Style DEFAULT_STYLE = new Style(Color.WHITE, false, false, false, false);
     private final TextField address = new TextField();
     private final Button query = button("查询", this::query);
     private final ImageView icon = PclArtwork.image(ICON, 54);
@@ -135,17 +134,28 @@ final class ServerQueryTool {
         long ms = status.latencyMillis();
         latency.setText(ms + "ms");
         latency.setStyle("-fx-text-fill: " + (ms < 150 ? "#55ff55" : ms < 400 ? "#ffaa00" : "#ff5555"));
-        render(status.description(), DEFAULT_STYLE, 0);
-        if (status.favicon().startsWith(PNG_HEADER) && status.favicon().length() <= 100_000) {
-            try {
-                byte[] bytes = Base64.getDecoder().decode(status.favicon().substring(PNG_HEADER.length()));
-                if (!isSmallPng(bytes)) return;
-                var image = new Image(new ByteArrayInputStream(bytes), 54, 54, true, false);
-                if (!image.isError()) icon.setImage(image);
-            } catch (IllegalArgumentException ignored) {
-                // A malformed icon leaves the original default server icon visible.
-            }
+        renderMotd(motd, status.description(), Color.WHITE, 14);
+        var favicon = favicon(status.favicon(), 54);
+        if (favicon != null) icon.setImage(favicon);
+    }
+
+    static Image favicon(String value, int size) {
+        if (value.length() > 100_000) return null;
+        try {
+            String payload = value.startsWith(PNG_HEADER) ? value.substring(PNG_HEADER.length()) : value;
+            byte[] bytes = Base64.getDecoder().decode(payload);
+            if (!isSmallPng(bytes)) return null;
+            var image = new Image(new ByteArrayInputStream(bytes), size, size, true, false);
+            return image.isError() ? null : image;
+        } catch (IllegalArgumentException ignored) {
+            return null;
         }
+    }
+
+    static void renderMotd(TextFlow view, JsonElement description, Color ink, int size) {
+        view.getChildren().clear();
+        var base = new Style(ink, false, false, false, false);
+        render(view, description, base, base, size, 0);
     }
 
     private static boolean isSmallPng(byte[] bytes) {
@@ -160,12 +170,12 @@ final class ServerQueryTool {
         Style color(Color value) { return new Style(value, bold, italic, underline, strike); }
     }
 
-    private void render(JsonElement value, Style style, int depth) {
+    private static void render(TextFlow motd, JsonElement value, Style style, Style base, int size, int depth) {
         if (value == null || value.isJsonNull() || depth > 24 || motd.getChildren().size() > 180) return;
         if (value.isJsonPrimitive()) {
-            legacy(value.getAsString(), style);
+            legacy(motd, value.getAsString(), style, base, size);
         } else if (value.isJsonArray()) {
-            for (var part : value.getAsJsonArray()) render(part, style, depth + 1);
+            for (var part : value.getAsJsonArray()) render(motd, part, style, base, size, depth + 1);
         } else if (value.isJsonObject()) {
             var component = value.getAsJsonObject();
             Color color = style.color();
@@ -176,13 +186,13 @@ final class ServerQueryTool {
             var current = new Style(color, flag(component, "bold", style.bold()), flag(component, "italic", style.italic()),
                     flag(component, "underlined", style.underline()), flag(component, "strikethrough", style.strike()));
             var text = component.has("text") ? component.get("text") : component.get("translate");
-            render(text, current, depth + 1);
-            render(component.get("extra"), current, depth + 1);
+            render(motd, text, current, base, size, depth + 1);
+            render(motd, component.get("extra"), current, base, size, depth + 1);
         }
     }
 
-    private void legacy(String text, Style base) {
-        Style style = base;
+    private static void legacy(TextFlow motd, String text, Style initial, Style base, int size) {
+        Style style = initial;
         var segment = new StringBuilder();
         for (int i = 0; i < Math.min(text.length(), 1000); i++) {
             char c = text.charAt(i);
@@ -190,29 +200,29 @@ final class ServerQueryTool {
                 segment.append(c);
                 continue;
             }
-            if (!segment.isEmpty()) append(segment.toString(), style);
+            if (!segment.isEmpty()) append(motd, segment.toString(), style, size);
             segment.setLength(0);
             char code = Character.toLowerCase(text.charAt(++i));
             int color = Character.digit(code, 16);
-            style = color >= 0 ? DEFAULT_STYLE.color(Color.web(PALETTE.get(color))) : switch (code) {
+            style = color >= 0 ? base.color(Color.web(PALETTE.get(color))) : switch (code) {
                 case 'l' -> new Style(style.color(), true, style.italic(), style.underline(), style.strike());
                 case 'o' -> new Style(style.color(), style.bold(), true, style.underline(), style.strike());
                 case 'n' -> new Style(style.color(), style.bold(), style.italic(), true, style.strike());
                 case 'm' -> new Style(style.color(), style.bold(), style.italic(), style.underline(), true);
-                case 'r' -> base;
+                case 'r' -> initial;
                 default -> style;
             };
         }
-        if (!segment.isEmpty()) append(segment.toString(), style);
+        if (!segment.isEmpty()) append(motd, segment.toString(), style, size);
     }
 
-    private void append(String content, Style style) {
+    private static void append(TextFlow motd, String content, Style style, int size) {
         if (motd.getChildren().size() >= 180) return;
         var text = new Text(content);
         text.setFill(style.color());
         text.setUnderline(style.underline());
         text.setStrikethrough(style.strike());
-        text.setStyle("-fx-font-size: 14px;" + (style.bold() ? "-fx-font-weight: bold;" : "")
+        text.setStyle("-fx-font-size: " + size + "px;" + (style.bold() ? "-fx-font-weight: bold;" : "")
                 + (style.italic() ? "-fx-font-style: italic;" : ""));
         motd.getChildren().add(text);
     }

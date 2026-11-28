@@ -118,7 +118,7 @@ final class ResourceFileVersions {
         return List.of(file.gameVersions().stream().min(Comparator.comparing(exact::name, VERSION_ORDER)).orElseThrow());
     }
 
-    private static boolean accepts(File file, Source source, Kind kind) {
+    static boolean accepts(File file, Source source, Kind kind) {
         if (source != Source.MODRINTH || kind != null && kind != Kind.MOD && kind != Kind.DATAPACK) return true;
         Kind declaredKind = declaredKind(file);
         if (declaredKind != null) return kind == null || kind == declaredKind;

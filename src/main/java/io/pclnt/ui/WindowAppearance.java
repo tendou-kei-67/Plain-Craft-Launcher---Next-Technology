@@ -18,6 +18,7 @@ import javafx.scene.effect.GaussianBlur;
 import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
 import javafx.scene.layout.HBox;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.media.Media;
 import javafx.scene.media.MediaException;
@@ -34,6 +35,7 @@ final class WindowAppearance {
     private final AppearanceOptions options;
     private final Label brand;
     private final HBox navigation;
+    private final Region frame;
     private final StackPane page;
     private final Canvas picture = new Canvas();
     private final MediaView video = new MediaView();
@@ -49,11 +51,12 @@ final class WindowAppearance {
     private boolean minimized;
     private Path videoPath;
 
-    WindowAppearance(AppearanceOptions options, Label brand, HBox navigation, StackPane page,
+    WindowAppearance(AppearanceOptions options, Label brand, HBox navigation, Region frame, StackPane page,
                      Notifications notifications) {
         this.options = options;
         this.brand = brand;
         this.navigation = navigation;
+        this.frame = frame;
         this.page = page;
         this.notifications = notifications;
         material = new MaterialBackdrop(options, page, background);
@@ -71,6 +74,9 @@ final class WindowAppearance {
         page.getChildren().addFirst(background);
         page.widthProperty().addListener(ignored -> draw());
         page.heightProperty().addListener(ignored -> draw());
+        frame.heightProperty().addListener(ignored -> {
+            if (video.isVisible()) draw();
+        });
         options.imageFit.addListener(ignored -> draw());
         options.imageBlur.addListener(ignored -> draw());
         options.imageOpacity.addListener(ignored -> draw());
@@ -91,10 +97,13 @@ final class WindowAppearance {
             minimized = iconified;
             updatePlayback();
         });
-        stage.addEventHandler(WindowEvent.WINDOW_HIDDEN, event -> stopVideo());
+        stage.addEventHandler(WindowEvent.WINDOW_HIDDEN, event -> {
+            stopVideo();
+            draw();
+        });
         stage.addEventHandler(WindowEvent.WINDOW_SHOWN, event -> {
             if (player == null && videoPath != null && Files.isRegularFile(videoPath)) {
-                startVideo(videoPath);
+                startVideo(videoPath, false);
             }
         });
     }
@@ -104,7 +113,7 @@ final class WindowAppearance {
         updatePlayback();
     }
 
-    String refreshPictures() throws IOException {
+    void refreshPictures(boolean showHint) throws IOException {
         var candidates = new ArrayList<Path>();
         Path folder = options.pictures();
         if (Files.isDirectory(folder)) {
@@ -115,27 +124,32 @@ final class WindowAppearance {
         }
         pictureCount.set(candidates.size());
         Collections.shuffle(candidates);
+        boolean hadBackground = current != null || video.isVisible();
         current = null;
         videoPath = null;
         stopVideo();
-        String name = "";
         for (var candidate : candidates) {
             if (isVideo(candidate)) {
-                if (startVideo(candidate)) {
-                    name = candidate.getFileName().toString();
-                    break;
+                if (startVideo(candidate, showHint)) {
+                    draw();
+                    return;
                 }
                 continue;
             }
             var image = loadImage(candidate);
             if (image != null) {
                 current = image;
-                name = candidate.getFileName().toString();
-                break;
+                draw();
+                if (showHint) showBackgroundRefreshed(candidate);
+                return;
             }
         }
         draw();
-        return name;
+        if (showHint && candidates.isEmpty() && hadBackground) {
+            notifications.post("背景内容已清除！", Notifications.Kind.SUCCESS);
+        } else if (showHint) {
+            notifications.post("未检测到可用背景内容！", Notifications.Kind.ERROR);
+        }
     }
 
     void clearPictures() throws IOException {
@@ -151,7 +165,8 @@ final class WindowAppearance {
                 }
             }
         }
-        refreshPictures();
+        refreshPictures(false);
+        notifications.post("背景内容已清空！", Notifications.Kind.SUCCESS);
     }
 
     void refreshLogo() {
@@ -199,11 +214,13 @@ final class WindowAppearance {
         if (video.isVisible() && player != null) {
             double sourceWidth = player.getMedia().getWidth();
             double sourceHeight = player.getMedia().getHeight();
-            double scale = Math.max(width / sourceWidth, height / sourceHeight);
+            // PCL-CE sizes the media surface to the frame and clips it below the title bar.
+            double videoHeight = Math.max(height, frame.getHeight());
+            double scale = Math.max(width / sourceWidth, videoHeight / sourceHeight);
             video.setFitWidth(sourceWidth * scale);
             video.setFitHeight(sourceHeight * scale);
             video.setX((width - sourceWidth * scale) / 2);
-            video.setY((height - sourceHeight * scale) / 2);
+            video.setY((videoHeight - sourceHeight * scale) / 2);
         }
         if (!enabled || width <= 0 || height <= 0) {
             return;
@@ -236,7 +253,7 @@ final class WindowAppearance {
         }
     }
 
-    private boolean startVideo(Path path) {
+    private boolean startVideo(Path path, boolean showHint) {
         try {
             var media = new Media(path.toUri().toASCIIString());
             var next = new MediaPlayer(media);
@@ -245,8 +262,12 @@ final class WindowAppearance {
             next.setMute(true);
             next.setCycleCount(MediaPlayer.INDEFINITE);
             next.setOnError(() -> videoFailed(path, next));
-            next.setOnPlaying(() -> material.setVideoPlaying(true));
-            next.setOnPaused(() -> material.setVideoPlaying(false));
+            next.setOnPlaying(() -> {
+                if (player == next) material.setVideoPlaying(true);
+            });
+            next.setOnPaused(() -> {
+                if (player == next) material.setVideoPlaying(false);
+            });
             media.setOnError(() -> videoFailed(path, next));
             next.setOnReady(() -> {
                 if (player != next) {
@@ -259,6 +280,7 @@ final class WindowAppearance {
                 video.setVisible(true);
                 draw();
                 updatePlayback();
+                if (showHint) showBackgroundRefreshed(path);
             });
             video.setMediaPlayer(next);
             return true;
@@ -266,6 +288,10 @@ final class WindowAppearance {
             notifications.post("无法播放背景视频：" + path.getFileName(), Notifications.Kind.ERROR);
             return false;
         }
+    }
+
+    private void showBackgroundRefreshed(Path path) {
+        notifications.post("背景内容已刷新：" + path.getFileName(), Notifications.Kind.SUCCESS);
     }
 
     private void videoFailed(Path path, MediaPlayer failed) {

@@ -117,6 +117,15 @@ public final class PclButtonSkin extends ButtonSkin {
         private Transition animation;
         private boolean painting;
 
+        private void paint(T value) {
+            painting = true;
+            try {
+                css.applyStyle(css.getStyleOrigin(), value);
+            } finally {
+                painting = false;
+            }
+        }
+
         @SuppressWarnings("unchecked")
         PaintMotion(ButtonBase button, ObjectProperty<T> property, Blend<T> blend, boolean icon) {
             this.button = button;
@@ -130,14 +139,22 @@ public final class PclButtonSkin extends ButtonSkin {
         void changed() {
             if (painting) return;
             var next = property.get();
-            if (java.util.Objects.equals(next, target)) return;
+            if (java.util.Objects.equals(next, target)) {
+                // CSS can reapply the target during a transition. Keep the current frame visible.
+                if (animation != null && animation.getStatus() == javafx.animation.Animation.Status.RUNNING)
+                    paint(rendered);
+                return;
+            }
             if (animation != null) animation.stop();
             target = next;
-            if (property.isBound() || button.getScene() == null) {
+            if (property.isBound() || button.getScene() == null || button.getScene().getWindow() == null
+                    || !button.getScene().getWindow().isShowing()) {
                 rendered = next;
                 return;
             }
             T start = rendered;
+            // Restore the in-flight paint synchronously, before the next JavaFX render pulse.
+            paint(start);
             boolean project = button.getStyleClass().contains("resource-project");
             boolean iconText = button.getStyleClass().contains("pcl-icon-text-button");
             int millis = iconText && button.isArmed() ? 70
@@ -150,12 +167,7 @@ public final class PclButtonSkin extends ButtonSkin {
                 @Override protected void interpolate(double fraction) {
                     if (property.isBound()) return;
                     rendered = fraction >= 1 ? next : blend.at(start, next, fraction);
-                    painting = true;
-                    try {
-                        css.applyStyle(css.getStyleOrigin(), rendered);
-                    } finally {
-                        painting = false;
-                    }
+                    paint(rendered);
                 }
             };
             animation.play();

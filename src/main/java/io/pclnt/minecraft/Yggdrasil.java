@@ -24,7 +24,14 @@ public final class Yggdrasil {
             "https://authlib-injector.yushi.moe/artifact/56/authlib-injector-1.2.8.jar");
     private static final String SHA256 = "9c7f4343e6c82034958ffb48c14a2cb0c85928be7283103ce17da00c6d5a7b10";
     // Credentials are only sent to the API address entered by the user.
-    private final HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(12)).build();
+    private final HttpClient client;
+
+    public Yggdrasil() { this(HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(12)).build()); }
+    Yggdrasil(HttpClient client) { this.client = client; }
+
+    public static final class ReauthenticationRequiredException extends IOException {
+        private ReauthenticationRequiredException() { super("第三方会话已失效，请重新登录。"); }
+    }
 
     public record Character(String id, String name) {
         public Character {
@@ -43,8 +50,12 @@ public final class Yggdrasil {
         private final Character selected;
         private final List<Character> characters;
 
-        private Session(URI server, String accessToken, String clientToken, Character selected, List<Character> characters) {
-            this.server = server;
+        Session(URI server, String accessToken, String clientToken, Character selected, List<Character> characters) {
+            if (accessToken == null || accessToken.isBlank() || accessToken.codePoints().anyMatch(java.lang.Character::isISOControl)
+                    || clientToken == null || clientToken.codePoints().anyMatch(java.lang.Character::isISOControl)) {
+                throw new IllegalArgumentException("无效的第三方会话令牌");
+            }
+            this.server = Yggdrasil.server(server.toString());
             this.accessToken = accessToken;
             this.clientToken = clientToken;
             this.selected = selected;
@@ -55,6 +66,7 @@ public final class Yggdrasil {
         public Character selected() { return selected; }
         public List<Character> characters() { return characters; }
         String accessToken() { return accessToken; }
+        String clientToken() { return clientToken; }
     }
 
     public static URI server(String address) {
@@ -64,7 +76,11 @@ public final class Yggdrasil {
             throw new IllegalArgumentException("请输入完整的 HTTPS 验证服务器 API 地址");
         }
         String value = server.toASCIIString();
-        return URI.create(value.endsWith("/") ? value : value + "/");
+        while (value.endsWith("/")) value = value.substring(0, value.length() - 1);
+        if (value.toLowerCase(java.util.Locale.ROOT).endsWith("/authserver")) {
+            value = value.substring(0, value.length() - "/authserver".length());
+        }
+        return URI.create(value + "/");
     }
 
     public Session login(URI server, String username, String password) throws IOException, InterruptedException {
@@ -87,10 +103,12 @@ public final class Yggdrasil {
 
     public Session forLaunch(Session previous) throws IOException, InterruptedException {
         if (previous.selected() == null) throw new IOException("请先选择第三方角色");
-        int status = send(previous.server(), "validate", tokenRequest(previous)).statusCode();
-        if (status == 204) return previous;
-        if (status == 401 || status == 403) return refresh(previous, null);
-        throw new IOException("验证会话失败（HTTP " + status + "）");
+        try {
+            if (send(previous.server(), "validate", tokenRequest(previous)).statusCode() == 204) return previous;
+        } catch (IOException ignored) {
+            // Like PCL-CE's ProfileService, still try refresh when validation is unavailable.
+        }
+        return refresh(previous, null);
     }
 
     public record Appearance(Character character, byte[] skin) {}
@@ -207,6 +225,7 @@ public final class Yggdrasil {
         var response = send(server, method, request);
         if (response.statusCode() != 200) {
             if (response.statusCode() == 401 || response.statusCode() == 403) {
+                if (method.equals("refresh")) throw new ReauthenticationRequiredException();
                 throw new IOException("验证服务器拒绝登录，请检查凭据或重新登录");
             }
             throw new IOException("验证服务器请求失败（HTTP " + response.statusCode() + "）");

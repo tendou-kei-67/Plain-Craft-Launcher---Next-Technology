@@ -14,6 +14,7 @@ import javafx.application.HostServices;
 import javafx.beans.property.BooleanProperty;
 import javafx.beans.property.IntegerProperty;
 import javafx.beans.value.ObservableBooleanValue;
+import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.Parent;
@@ -59,11 +60,13 @@ final class SettingsPage {
     private final Runnable openHome;
     private final Runnable openVersionSettings;
     private final java.util.function.Supplier<VanillaInstaller.Instance> instance;
+    private final BackgroundMusic music;
     private final ViewTransition details = new ViewTransition(new StackPane(), ViewTransition.Type.CONTENT);
+    private SidebarItem launchTab;
 
     SettingsPage(AppearanceOptions settings, WindowAppearance appearance, CustomHome home,
                  HostServices links, Parent owner, Runnable openHome, Runnable openVersionSettings,
-                 java.util.function.Supplier<VanillaInstaller.Instance> instance) {
+                 java.util.function.Supplier<VanillaInstaller.Instance> instance, BackgroundMusic music) {
         this.settings = settings;
         this.appearance = appearance;
         this.home = home;
@@ -72,12 +75,14 @@ final class SettingsPage {
         this.openHome = openHome;
         this.openVersionSettings = openVersionSettings;
         this.instance = instance;
+        this.music = music;
     }
 
     Parent view() {
         var group = new ToggleGroup();
         var launchPage = launchSettings();
         var launch = SidebarItem.page("启动", "setup-launch", 16, group, () -> details.show(launchPage));
+        launchTab = launch;
         var link = SidebarItem.page("联机", "setup-link", 15.4, group, () -> details.show(new Region()));
         var personal = personalization();
         var ui = SidebarItem.page("个性化", "setup-ui", 18, group, () -> details.show(personal),
@@ -94,22 +99,88 @@ final class SettingsPage {
                 taskSetting("任务管理悬浮球", combo(settings.taskFloatMode, List.of(
                         new Choice(0, "有任务时显示"), new Choice(1, "始终显示"), new Choice(2, "隐藏"))))));
         var system = SidebarItem.page("其他", "setup-system", 16, group, () -> details.show(taskSettings));
+        var gameManagement = managementSettings();
+        var manage = SidebarItem.page("管理", "lucide/book-marked", 17, group, () -> details.show(gameManagement),
+                "初始化本页设置", "lucide/rotate-ccw", 13.5, () -> {
+                    if (confirm("初始化本页设置", "是否将管理设置恢复为默认值？")) {
+                        settings.resetManagement();
+                        notify("已初始化管理设置");
+                    }
+                });
         var themePage = content(materialCard());
         var theme = SidebarItem.page("主题", "settings", 16, group, () -> details.show(themePage));
-        var sidebar = sidebar(launch, link, ui, system, theme);
+        var sidebar = sidebar(launch, manage, link, ui, system, theme);
         sidebar.getStyleClass().addAll("pcl-sidebar", "settings-sidebar");
         bindVisible(launch, settings.visible(SETUP_LAUNCH));
+        bindVisible(manage, settings.visible(SETUP_MANAGE));
         bindVisible(link, settings.visible(SETUP_LINK));
         bindVisible(ui, settings.visible(SETUP_UI));
         bindVisible(system, settings.visible(SETUP_OTHER));
-        bindVisible(theme, settings.visible(SETUP_UI));
-        for (var candidate : List.of(ui, launch, link, system)) {
-            if (candidate.isVisible()) {
-                candidate.toggle().fire();
-                break;
-            }
-        }
+        bindVisible(theme, settings.visible(SETUP_THEME));
+        SidebarItem.showVisiblePage(List.of(ui, launch, manage, link, system, theme), group, () -> details.show(new Region()));
         return section(sidebar, details.host());
+    }
+
+    void openLaunch() { if (launchTab.isVisible()) launchTab.toggle().fire(); }
+
+    private Node managementSettings() {
+        var folderHint = label("请在 启动 → 版本选择 → 文件夹列表 中更改下载目标文件夹。\n"
+                + "在某个文件夹或游戏实例上右键，即可选择打开对应文件夹。", "card-text");
+        folderHint.setWrapText(true);
+        var game = PclCard.fixed("游戏资源获取行为",
+                taskSetting("文件下载源", sourceChoices(settings.downloadFileSource, "尽量使用镜像源",
+                        "优先使用官方源，在加载缓慢时换用镜像源")),
+                taskSetting("版本列表源", sourceChoices(settings.downloadVersionSource, "尽量使用镜像源（可能缺少刚刚更新的版本）",
+                        "优先使用官方源，在加载缓慢时换用镜像源")),
+                taskSetting("文件下载协议", combo(settings.downloadProtocol, List.of(new Choice(0, "自动选择（推荐）"),
+                        new Choice(1, "HTTP/1.1"), new Choice(2, "优先使用 HTTP/2")))),
+                taskSetting("最大并发连接数", managementSlider(settings.downloadConcurrency, 255, value -> Integer.toString(value + 1))),
+                taskSetting("速度限制", managementSlider(settings.downloadSpeedLimit, 42, value -> value == 42
+                        ? "不限速" : String.format(java.util.Locale.ROOT, "%.1f MiB/s", AppearanceOptions.downloadLimitMib(value)))),
+                taskSetting("目标文件夹", folderHint),
+                label("安装行为", "card-text"),
+                new FlowPane(20, 5, check("安装新实例后自动选定该实例", settings.selectNewInstance),
+                        check("升级部分版本的 Authlib", settings.upgradeAuthlib)));
+        var community = PclCard.fixed("社区资源获取行为",
+                taskSetting("下载源", sourceChoices(settings.communityDownloadSource, "尽量使用镜像源",
+                        "仅在官方源加载缓慢时改用镜像源")),
+                taskSetting("文件名格式", combo(settings.translatedFilenameStyle, List.of(
+                        new Choice(0, "【机械动力】create-1.21.1-6.0.4"), new Choice(1, "[机械动力] create-1.21.1-6.0.4"),
+                        new Choice(2, "机械动力-create-1.21.1-6.0.4"), new Choice(3, "create-1.21.1-6.0.4-机械动力"),
+                        new Choice(4, "create-1.21.1-6.0.4")))),
+                taskSetting("模组管理样式", combo(settings.localResourceNameStyle, List.of(
+                        new Choice(0, "标题显示译名，详情显示文件名"), new Choice(1, "标题显示文件名，详情显示译名")))),
+                taskSetting("快速下载行为", combo(settings.quickDownloadBehavior, List.of(new Choice(0, "总是询问"),
+                        new Choice(1, "下载到当前选中实例"), new Choice(2, "询问并下载到选择的实例"),
+                        new Choice(3, "询问并下载到一个路径")))),
+                check("不显示 Quilt 加载器", settings.hideQuilt),
+                check("下载模组时自动检查并安装必需前置", settings.autoInstallModDependencies));
+        var notices = new javafx.scene.layout.FlowPane(20, 5, check("正式版更新提示", settings.releaseNotice),
+                check("测试版更新提示", settings.snapshotNotice));
+        return content(game, community, PclCard.fixed("辅助功能",
+                taskSetting("游戏更新提示", notices),
+                taskSetting("游戏语言", check("自动设置为启动器语言", settings.autoGameLanguage)),
+                check("识别跳转剪贴板中的社区资源链接", settings.resourceClipboard)));
+    }
+
+    private static HBox managementSlider(IntegerProperty setting, int max, IntFunction<String> format) {
+        var slider = new Slider(0, max, setting.get());
+        slider.setBlockIncrement(1);
+        slider.setMaxWidth(Double.MAX_VALUE);
+        slider.valueProperty().addListener((obs, old, value) -> setting.set((int) Math.round(value.doubleValue())));
+        setting.addListener((obs, old, value) -> {
+            if (Math.round(slider.getValue()) != value.intValue()) slider.setValue(value.doubleValue());
+        });
+        var value = label("", "card-text");
+        value.textProperty().bind(Bindings.createStringBinding(() -> format.apply(setting.get()), setting));
+        var row = new HBox(10, slider, value);
+        row.setAlignment(Pos.CENTER_LEFT);
+        HBox.setHgrow(slider, Priority.ALWAYS);
+        return row;
+    }
+
+    private static ComboBox<Choice> sourceChoices(IntegerProperty setting, String mirror, String automatic) {
+        return combo(setting, List.of(new Choice(0, mirror), new Choice(1, automatic), new Choice(2, "尽量使用官方源")));
     }
 
     private static HBox taskSetting(String title, Node input) {
@@ -118,6 +189,11 @@ final class SettingsPage {
         input.setAccessibleText(title);
         var row = new HBox(10, caption, input);
         row.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+        if (input instanceof Region region) {
+            region.setMinWidth(0);
+            region.setMaxWidth(Double.MAX_VALUE);
+            HBox.setHgrow(region, Priority.ALWAYS);
+        }
         return row;
     }
 
@@ -213,21 +289,42 @@ final class SettingsPage {
                 timer.play();
             }
         });
-        var optimizeMemory = check("启动游戏前进行内存优化", settings.optimizeMemoryBeforeLaunch);
+        var optimizeMemory = new CheckBox("启动游戏前进行内存优化");
+        AppearanceControlMotion.install(optimizeMemory);
+        optimizeMemory.setSelected(settings.optimizeMemoryBeforeLaunch.get());
+        settings.optimizeMemoryBeforeLaunch.addListener((observable, old, enabled) -> optimizeMemory.setSelected(enabled));
+        optimizeMemory.setOnAction(event -> {
+            if (!optimizeMemory.isSelected()) {
+                settings.optimizeMemoryBeforeLaunch.set(false);
+                return;
+            }
+            optimizeMemory.setSelected(false);
+            if (confirm("提醒", "内存优化会延长启动耗时，建议仅在内存不足时开启。\n"
+                    + "如果你在使用机械硬盘，这还可能导致一小段时间的严重卡顿。")) {
+                settings.optimizeMemoryBeforeLaunch.set(true);
+            }
+        });
         optimizeMemory.setId("optimizeMemoryBeforeLaunch");
         optimizeMemory.setDisable(!WindowsMemory.supported());
         optimizeMemory.setTooltip(memoryOptimizationTooltip());
+        optimizeMemory.setMinHeight(22);
         var memory = PclCard.fixed("内存分配", allocation, custom, initial, optimizeMemory, memoryBar, memoryLabels);
 
         var collector = combo(settings.launchCollector, List.of(new Choice(0, "尽量使用 ZGC"),
                 new Choice(1, "尽量使用分代 ZGC"), new Choice(2, "标准 G1GC"), new Choice(4, "调优 G1GC"),
                 new Choice(3, "不指定（可自定义）")));
+        var useJavaExe = check("使用 java.exe 而不是 javaw.exe", settings.launchUseJavaExe);
+        useJavaExe.setId("launchUseJavaExe");
+        useJavaExe.setDisable(!WindowsMemory.supported());
+        useJavaExe.setTooltip(new javafx.scene.control.Tooltip(WindowsMemory.supported()
+                ? "如果游戏窗口长时间不出现，可以尝试使用 java.exe 启动并检查日志。\n部分 Java 发行版的 HDR 等特性只在使用 javaw.exe 时可用。"
+                : "此选项仅适用于 Windows。"));
         var advanced = PclCard.foldable("高级选项", new VBox(10,
                 field("Java 虚拟机参数", text(settings.launchJvmArgs, "默认")),
                 field("游戏参数", text(settings.launchGameArgs, "")),
                 JavaPicker.field("Java 列表", "自动选择", settings.launchJava, settings.gameFolders::active),
                 preLaunchField(settings.preLaunchCommand, settings.preLaunchWait),
-                field("内存管理", collector), check("锁定内存分配（-Xms = -Xmx）", settings.launchLockMemory),
+                field("内存管理", collector), useJavaExe, check("锁定内存分配（-Xms = -Xmx）", settings.launchLockMemory),
                 label("版本独立设置中还有更多高级选项可供调整。", "help-hint")), false);
         var version = button("版本独立设置", openVersionSettings);
         version.setDisable(instance.get() == null);
@@ -289,7 +386,7 @@ final class SettingsPage {
         var title = title();
         var homepage = homepage();
         var hidden = hidden();
-        var scroll = content(basic, background, title, homepage, hidden);
+        var scroll = content(basic, background, music.card(owner), title, homepage, hidden);
         scroll.getStyleClass().addAll("about-scroll", "personalization");
         return scroll;
     }
@@ -332,12 +429,18 @@ final class SettingsPage {
         var sizing = field("内容自适应方式", combo(settings.imageFit, FIT));
         var opacity = slider("不透明度", settings.imageOpacity, 1000, 10, value -> Math.round(value * .1) + "%");
         var blur = slider("背景模糊", settings.imageBlur, 40, 1, String::valueOf);
-        var clear = button("清空背景内容", () -> {
-            if (confirm("警告", "即将删除背景内容文件夹中的所有文件。\n此操作不可撤销，是否确定？")) {
-                attempt(() -> {
-                    appearance.clearPictures();
-                    notify("背景内容已清空！");
-                });
+        ((javafx.scene.control.Control) blur.getChildren().get(1)).setTooltip(new javafx.scene.control.Tooltip(
+                "较强的模糊会导致启动器严重掉帧，请谨慎使用。\n不建议在制作整合包时开启模糊，以确保启动器在低性能电脑上可以流畅运行。"));
+        var clear = new Button("清空背景内容");
+        clear.getStyleClass().addAll("outline-button", "danger-button");
+        clear.setOnAction(event -> {
+            clear.setDisable(true);
+            try {
+                if (PclDialogs.confirm(owner, "警告", "即将删除背景内容文件夹中的所有文件。\n此操作不可撤销，是否确定？", true)) {
+                    attempt(appearance::clearPictures);
+                }
+            } finally {
+                clear.setDisable(false);
             }
         });
         var hasPicture = appearance.pictureCount().greaterThan(0);
@@ -347,23 +450,39 @@ final class SettingsPage {
         var pause = check("游戏启动后暂停视频背景，游戏退出后重新播放", settings.autoPauseVideo);
         pause.setTooltip(new javafx.scene.control.Tooltip("若启用此项设置，游戏时将无法刷新背景"));
         bindVisible(pause, hasPicture);
-        var refresh = button("刷新背景内容", () -> attempt(() -> {
-            String name = appearance.refreshPictures();
-            notify(name.isBlank() ? "未检测到可用背景内容！" : "背景内容已刷新：" + name);
-        }));
+        var refresh = button("刷新背景内容", () -> attempt(() -> appearance.refreshPictures(true)));
         refresh.setTooltip(new javafx.scene.control.Tooltip("随机加载文件夹内的一张背景图片或视频\n视频推荐使用 H.264 编码"));
         refresh.disableProperty().bind(appearance.refreshBlocked());
         var open = button("打开文件夹", () -> openFolder(settings.pictures()));
-        open.setTooltip(new javafx.scene.control.Tooltip("将背景图片和视频放到该文件夹。启动器每次打开时会随机加载一个。"));
+        open.setTooltip(new javafx.scene.control.Tooltip("将背景图片和视频放到该文件夹，启动器每次打开时会随机加载一个。\n为提高播放时的流畅度，视频推荐使用 H.264 编码"));
         for (var item : List.of(open, refresh, clear)) {
             item.setMinSize(140, 35);
+            item.setPrefSize(140, 35);
         }
-        var card = PclCard.fixed("背景图片/视频", sizing, opacity, blur, pause,
-                check("叠加彩色背景", settings.colorfulBackground),
-                new FlowPane(20, 6, open, refresh, clear));
+        var overlay = check("叠加彩色背景", settings.colorfulBackground);
+        var actions = new FlowPane(20, 6, open, refresh, clear);
+        sizeBackgroundSetting(sizing, 28, 10);
+        sizeBackgroundSetting(opacity, 22, 7);
+        sizeBackgroundSetting(blur, 22, 10);
+        for (var toggle : List.of(pause, overlay)) {
+            sizeBackgroundSetting(toggle, 22, 8);
+            toggle.setTranslateX(-1);
+        }
+        VBox.setMargin(actions, new Insets(2, 0, 0, 0));
+        var body = new VBox(sizing, opacity, blur, pause, overlay, actions);
+        body.getStyleClass().add("background-settings-body");
+        var card = PclCard.fixedBody("背景图片/视频", body);
+        card.setId("backgroundSettingsCard");
         card.titleLabel().textProperty().bind(appearance.pictureCount().map(count ->
                 count.intValue() == 0 ? "背景图片/视频" : "背景图片/视频（" + count + " 张）"));
         return card;
+    }
+
+    private static void sizeBackgroundSetting(Region row, double height, double gap) {
+        row.setMinHeight(height);
+        row.setPrefHeight(height);
+        row.setMaxHeight(height);
+        VBox.setMargin(row, new Insets(0, 0, gap, 0));
     }
 
     private PclCard title() {
@@ -395,12 +514,13 @@ final class SettingsPage {
         name.textProperty().bindBidirectional(settings.logoText);
         var text = field("标题栏文本", name);
         bindVisible(text, settings.logoType.isEqualTo(2));
-        var images = flow(button("更改图片", this::chooseLogo),
-                button("清空图片", () -> attempt(() -> {
-                    Files.deleteIfExists(settings.logo());
-                    settings.logoType.set(1);
-                    notify("标题栏图片已清空！");
-                })));
+        var clearLogo = button("清空图片", () -> attempt(() -> {
+            Files.deleteIfExists(settings.logo());
+            settings.logoType.set(1);
+            notify("标题栏图片已清空！");
+        }));
+        clearLogo.getStyleClass().add("danger-button");
+        var images = flow(button("更改图片", this::chooseLogo), clearLogo);
         bindVisible(images, settings.logoType.isEqualTo(3));
         return PclCard.fixed("标题栏", choices, left, text, images);
     }
@@ -462,26 +582,41 @@ final class SettingsPage {
     }
 
     private PclCard hidden() {
-        var status = new Label();
+        var status = label("你可以隐藏不需要的页面或关闭特定功能。在任意界面按 F12 可以暂时显示被隐藏的功能。", "card-text");
         status.setWrapText(true);
-        status.textProperty().bind(settings.forceShow.map(show -> show
-                ? "功能隐藏已暂时关闭，按 F12 重新启用。"
-                : "你可以隐藏不需要的页面或关闭特定功能。在任意界面按 F12 可以暂时显示被隐藏的功能。"));
+        var resourceNames = java.util.Arrays.stream(io.pclnt.minecraft.CommunityResources.Kind.values()).map(Object::toString).toList();
         var card = PclCard.fixed("功能隐藏", status,
-                hiddenGroup("主页面", List.of("下载", "联机", "设置", "更多"), List.of(DOWNLOAD, LINK, SETTINGS, MORE)),
-                hiddenGroup("设置 子页面", List.of("启动", "联机", "个性化", "其他"), SETTINGS_ROWS),
-                hiddenGroup("更多 子页面", List.of("帮助", "关于与鸣谢", "百宝箱", "反馈", "新功能投票"), MORE_ROWS),
-                hiddenGroup("特定功能", List.of("邮箱隐藏", "版本管理", "Mod 更新", "功能隐藏", "版本修改"),
-                        List.of(EMAIL, VERSION, MOD_UPDATE, HIDE, MODIFY)));
+                hiddenGroup("主页面", List.of("下载", "联机", "开服", "工具", "设置", "更多"), List.of(DOWNLOAD, LINK, SERVER, TOOLS, SETTINGS, MORE)),
+                hiddenGroup("子页面 设置", List.of("启动", "管理", "联机", "个性化", "其他", "主题"), SETTINGS_ROWS),
+                hiddenGroup("子页面 下载", java.util.stream.Stream.concat(java.util.stream.Stream.of("原版游戏", "基岩版", "收藏夹"),
+                        resourceNames.stream()).toList(), DOWNLOAD_ROWS),
+                hiddenGroup("子页面 工具", List.of("百宝箱", "任务管理"), TOOLS_ROWS),
+                hiddenGroup("子页面 更多", List.of("帮助", "关于与鸣谢", "百宝箱", "反馈", "新功能投票"), MORE_ROWS),
+                hiddenGroup("子页面 版本设置", List.of("设置", "修改", "导出", "存档", "截图", "模组", "资源包", "光影包",
+                        "投影原理图", "服务器"), INSTANCE_ROWS),
+                hiddenGroup("特定功能", List.of("版本管理", "模组更新", "功能隐藏", "背景音乐悬浮按钮", "通知中心"),
+                        List.of(VERSION, MOD_UPDATE, HIDE, MUSIC_FLOAT, NOTIFICATION_CENTER)));
+        card.setId("featureHideCard");
+        settings.forceShow.addListener((obs, old, show) -> card.setHeading(show
+                ? "功能隐藏（已暂时关闭，按 F12 以重新启用）" : "功能隐藏"));
+        if (settings.forceShow.get()) card.setHeading("功能隐藏（已暂时关闭，按 F12 以重新启用）");
         bindVisible(card, settings.visible(HIDE));
         return card;
     }
 
     private Node hiddenGroup(String title, List<String> names, List<String> keys) {
-        var checks = new FlowPane(16, 6);
+        var checks = new FlowPane(12, 4);
         for (int i = 0; i < names.size(); i++) {
             var key = keys.get(i);
             var option = check(names.get(i), settings.hiddenFlag(key));
+            option.setId(key);
+            option.setMinHeight(22);
+            switch (key) {
+                case VERSION -> option.setTooltip(new javafx.scene.control.Tooltip("隐藏启动按钮下方的版本选择与版本设置入口。"));
+                case MOD_UPDATE -> option.setTooltip(new javafx.scene.control.Tooltip("禁止在模组管理页面更新模组。"));
+                case HIDE -> option.setTooltip(new javafx.scene.control.Tooltip("隐藏此卡片，已勾选的隐藏设置依然有效。按 F12 可恢复。"));
+                default -> { }
+            }
             if (List.of(HIDE, SETTINGS, SETUP_UI).contains(key)) {
                 option.setOnAction(event -> {
                     if (option.isSelected()) {
@@ -491,7 +626,7 @@ final class SettingsPage {
             }
             checks.getChildren().add(option);
         }
-        return new VBox(6, label(title, "settings-group-title"), checks);
+        return new VBox(4, label(title, "settings-group-title"), checks);
     }
 
     private static FlowPane radio(IntegerProperty value, List<Choice> choices) {
@@ -539,11 +674,12 @@ final class SettingsPage {
 
     private static javafx.scene.control.Tooltip memoryOptimizationTooltip() {
         return new javafx.scene.control.Tooltip(WindowsMemory.supported()
-                ? "启动时尝试减少后台进程的工作集，可能增加启动耗时。"
+                ? "启动时尝试减少后台进程的工作集。\n如果使用机械硬盘，这还可能会导致一小段时间的严重卡顿。\n"
+                        + "使用 --memory 参数启动 PCL-NT 可以静默执行内存优化。"
                 : "启动前内存优化目前仅支持 Windows。");
     }
 
-    private static CheckBox check(String text, BooleanProperty value) {
+    static CheckBox check(String text, BooleanProperty value) {
         var box = new CheckBox(text);
         box.selectedProperty().bindBidirectional(value);
         AppearanceControlMotion.install(box);

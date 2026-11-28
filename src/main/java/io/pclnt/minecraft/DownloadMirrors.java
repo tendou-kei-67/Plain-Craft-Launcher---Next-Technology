@@ -45,6 +45,10 @@ final class DownloadMirrors {
             case "libraries.minecraft.net", "maven.fabricmc.net", "maven.minecraftforge.net" -> BMCL + "/maven" + path;
             case "maven.neoforged.net" -> path.startsWith("/releases/") ? BMCL + "/maven" + path.substring(9) : null;
             case "meta.fabricmc.net" -> BMCL + "/fabric-meta" + path;
+            case "repo.maven.apache.org", "repo1.maven.org" -> path.startsWith("/maven2/") ? BMCL + "/maven" + path.substring(7) : null;
+            case "dl.liteloader.com" -> path.equals("/versions/versions.json")
+                    ? BMCL + "/maven/com/mumfrey/liteloader/versions.json"
+                    : path.startsWith("/versions/com/mumfrey/liteloader/") ? BMCL + "/maven" + path.substring(9) : null;
             case "api.modrinth.com" -> MCIM + "/modrinth" + path;
             case "cdn.modrinth.com", "edge.forgecdn.net", "mediafilez.forgecdn.net", "media.forgecdn.net" -> MCIM + path;
             default -> null;
@@ -74,17 +78,37 @@ final class DownloadMirrors {
     }
 
     static <T> T read(HttpClient client, URI official, Read<T> read) throws IOException, InterruptedException {
-        var sources = sources(official);
+        return read(client, official, sources(official), DownloadPreferences.DEFAULTS, read);
+    }
+
+    static List<URI> sources(URI official, int mode) {
+        var known = sources(official);
+        if (mode == 2) return known.stream().filter(uri -> !isMirror(uri) || uri.equals(official)).toList();
+        if (mode == 1 && known.size() > 1) {
+            var ordered = new java.util.LinkedHashSet<URI>();
+            ordered.add(official);
+            ordered.addAll(known);
+            return List.copyOf(ordered);
+        }
+        return known;
+    }
+
+    static <T> T read(HttpClient client, URI official, List<URI> sources, DownloadPreferences preferences, Read<T> read)
+            throws IOException, InterruptedException {
         IOException failure = null;
+        boolean missing = false;
         for (var source : sources) {
             try {
-                long timeout = source.equals(official) ? 25 : 8;
-                var request = HttpRequest.newBuilder(source).timeout(Duration.ofSeconds(timeout))
+                long timeout = isMirror(source) || sources.size() > 1 && source.equals(sources.getFirst()) ? 8 : 25;
+                var request = preferences.configure(HttpRequest.newBuilder(source)).timeout(Duration.ofSeconds(timeout))
                         .header("User-Agent", "PCL-NT/0.1 (Minecraft launcher)").build();
                 var transfer = client.sendAsync(request, HttpResponse.BodyHandlers.ofString());
                 try {
                     var response = transfer.get(timeout, TimeUnit.SECONDS);
-                    if (response.statusCode() == 404 && source.equals(official)) return null;
+                    if (response.statusCode() == 404 && source.equals(official)) {
+                        missing = true;
+                        continue;
+                    }
                     if (response.statusCode() != 200) throw new IOException("HTTP " + response.statusCode());
                     return read.parse(response.body());
                 } finally {
@@ -96,6 +120,7 @@ final class DownloadMirrors {
                 failure = next;
             }
         }
+        if (missing) return null;
         throw failure;
     }
 }

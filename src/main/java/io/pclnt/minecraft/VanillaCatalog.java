@@ -32,7 +32,11 @@ public record VanillaCatalog(String latestRelease, String latestSnapshot, List<V
     public record Version(String id, Category category, OffsetDateTime released, URI metadata, String sha1) {}
 
     public static VanillaCatalog load(HttpClient client) throws IOException, InterruptedException {
-        var catalog = DownloadMirrors.read(client, MANIFEST, body -> {
+        return load(client, DownloadPreferences.DEFAULTS);
+    }
+
+    public static VanillaCatalog load(HttpClient client, DownloadPreferences preferences) throws IOException, InterruptedException {
+        var catalog = DownloadMirrors.read(client, MANIFEST, DownloadMirrors.sources(MANIFEST, preferences.versions()), preferences, body -> {
             var result = parse(JsonParser.parseString(body).getAsJsonObject());
             if (result.versions().stream().noneMatch(version -> version.id().equals(result.latestRelease()))) {
                 throw new IOException("版本清单缺少最新正式版");

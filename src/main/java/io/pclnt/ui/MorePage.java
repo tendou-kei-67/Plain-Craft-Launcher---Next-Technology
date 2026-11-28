@@ -21,13 +21,14 @@ final class MorePage {
     private final Notifications notifications;
     private final Runnable openToolbox;
 
-    MorePage(HostServices links, Parent owner, AppearanceOptions options, Notifications notifications, Runnable openToolbox) {
+    MorePage(HostServices links, Parent owner, AppearanceOptions options, Notifications notifications, Runnable openToolbox,
+             java.util.function.Consumer<HelpPage.Article> openHelp, Runnable returnToMore) {
         this.links = links;
         this.owner = owner;
         this.options = options;
         this.notifications = notifications;
         this.openToolbox = openToolbox;
-        help = new HelpPage(details, links);
+        help = new HelpPage(details, links, openHelp, returnToMore);
     }
 
     Parent view() {
@@ -50,7 +51,9 @@ final class MorePage {
         sidebar.getStyleClass().addAll("pcl-sidebar", "more-sidebar");
         var rows = java.util.List.of(helpTab, aboutTab, toolboxTab, feedback, vote);
         for (int i = 0; i < rows.size(); i++) {
-            SettingsPage.bindVisible(rows.get(i), options.visible(AppearanceOptions.MORE_ROWS.get(i)));
+            var visible = options.visible(AppearanceOptions.MORE_ROWS.get(i));
+            if (rows.get(i) == toolboxTab) visible = visible.and(options.visible(AppearanceOptions.TOOLS_BOX));
+            SettingsPage.bindVisible(rows.get(i), visible);
         }
         var sidebarDependencies = new java.util.ArrayList<javafx.beans.Observable>();
         sidebarDependencies.add(options.forceShow);
@@ -58,12 +61,7 @@ final class MorePage {
         SettingsPage.bindVisible(sidebar, javafx.beans.binding.Bindings.createBooleanBinding(
                 () -> options.forceShow.get() || rows.stream().filter(Parent::isVisible).count() > 1,
                 sidebarDependencies.toArray(javafx.beans.Observable[]::new)));
-        for (var row : rows.subList(0, 3)) {
-            if (row.isVisible()) {
-                row.toggle().fire();
-                break;
-            }
-        }
+        SidebarItem.showVisiblePage(rows.subList(0, 3), group, () -> details.show(new javafx.scene.layout.Region()));
         return section(sidebar, details.host());
     }
 

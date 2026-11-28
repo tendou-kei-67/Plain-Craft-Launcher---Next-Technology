@@ -54,6 +54,8 @@ final class MaterialBackdrop {
         Runnable position = () -> {
             var backdrop = owner.get();
             if (source.get() == null || backdrop == null || card.getScene() == null
+                    || backdrop.host.getPseudoClassStates().contains(javafx.css.PseudoClass.getPseudoClass("plain-background"))
+                    && !backdrop.host.getPseudoClassStates().contains(javafx.css.PseudoClass.getPseudoClass("photo-background"))
                     || card.getWidth() < 1 || card.getHeight() < 1) {
                 view.setVisible(false);
                 return;
@@ -108,6 +110,7 @@ final class MaterialBackdrop {
         options.materialRadius.addListener(ignored -> update());
         options.materialSampling.addListener(ignored -> invalidate());
         options.materialMethod.addListener(ignored -> invalidate());
+        host.getPseudoClassStates().addListener((javafx.beans.InvalidationListener) ignored -> update());
         host.backgroundProperty().addListener(ignored -> {
             frame.set(null);
             invalidate();
@@ -153,7 +156,9 @@ final class MaterialBackdrop {
     }
 
     private boolean active() {
-        return options.materialEnabled.get() && options.materialRadius.get() > 0;
+        boolean plain = host.getPseudoClassStates().contains(javafx.css.PseudoClass.getPseudoClass("plain-background"))
+                && !host.getPseudoClassStates().contains(javafx.css.PseudoClass.getPseudoClass("photo-background"));
+        return !plain && options.materialEnabled.get() && options.materialRadius.get() > 0;
     }
 
     private void capture() {

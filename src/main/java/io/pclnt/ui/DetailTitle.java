@@ -26,9 +26,11 @@ final class DetailTitle {
             if (back != null) back.run();
         });
         button.getStyleClass().add("detail-title-back");
+        button.setTextFill(javafx.scene.paint.Color.WHITE);
         text.getStyleClass().add("detail-title-text");
         text.setMinWidth(0);
         text.setMouseTransparent(true);
+        text.setTranslateY(.5);
         inner = new HBox(7, button, text);
         inner.setPadding(new Insets(0, 140, 0, 12));
         inner.setAlignment(Pos.CENTER_LEFT);

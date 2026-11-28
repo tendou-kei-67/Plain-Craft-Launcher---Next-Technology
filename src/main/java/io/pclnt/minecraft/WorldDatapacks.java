@@ -138,6 +138,11 @@ public final class WorldDatapacks {
         if (before.size() != archive.size() || !before.lastModifiedTime().equals(archive.modified())) {
             throw new IOException("数据包在识别前已更改");
         }
+        return fingerprint(path, before, curseForge);
+    }
+
+    static Fingerprint fingerprint(Path path, BasicFileAttributes before, boolean curseForge)
+            throws IOException, InterruptedException {
         MessageDigest sha;
         try {
             sha = MessageDigest.getInstance("SHA-1");
@@ -184,7 +189,7 @@ public final class WorldDatapacks {
         }
         var after = Files.readAttributes(path, BasicFileAttributes.class, NOFOLLOW_LINKS);
         if (after.size() != before.size() || !after.lastModifiedTime().equals(before.lastModifiedTime())
-                || !java.util.Objects.equals(after.fileKey(), before.fileKey())) throw new IOException("数据包在识别期间已更改");
+                || !java.util.Objects.equals(after.fileKey(), before.fileKey())) throw new IOException("资源在识别期间已更改");
         return new Fingerprint(HexFormat.of().formatHex(sha.digest()), fingerprint);
     }
 

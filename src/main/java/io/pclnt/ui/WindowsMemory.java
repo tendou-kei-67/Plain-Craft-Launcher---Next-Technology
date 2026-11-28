@@ -5,10 +5,12 @@ import com.sun.jna.Native;
 import com.sun.jna.Pointer;
 import com.sun.jna.ptr.IntByReference;
 import com.sun.jna.win32.StdCallLibrary;
+import com.sun.management.OperatingSystemMXBean;
 import java.io.IOException;
+import java.lang.management.ManagementFactory;
 import java.util.Locale;
 
-final class WindowsMemory {
+public final class WindowsMemory {
     private static final int PROCESS_SET_QUOTA = 0x0100;
     private static final int PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
     private static final long MIN_WORKING_SET = 64L * 1024 * 1024;
@@ -32,6 +34,24 @@ final class WindowsMemory {
 
     static boolean supported() {
         return System.getProperty("os.name").toLowerCase(Locale.ROOT).startsWith("windows");
+    }
+
+    /** Runs the same optimization as the launcher without opening a window. */
+    public static int runCommand() {
+        if (!supported()) {
+            System.err.println("内存优化目前仅支持 Windows。");
+            return -1;
+        }
+        try {
+            var system = ManagementFactory.getPlatformMXBean(OperatingSystemMXBean.class);
+            long before = system.getFreeMemorySize();
+            optimize();
+            long freedKiB = Math.max(0, system.getFreeMemorySize() - before) / 1024;
+            return (int) Math.min(freedKiB, Integer.MAX_VALUE);
+        } catch (IOException | RuntimeException error) {
+            System.err.println("内存优化失败：" + error.getMessage());
+            return -1;
+        }
     }
 
     static synchronized Result optimize() throws IOException {

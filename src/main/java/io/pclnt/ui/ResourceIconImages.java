@@ -11,7 +11,9 @@ import javax.imageio.stream.MemoryCacheImageInputStream;
 final class ResourceIconImages {
     private ResourceIconImages() {}
 
-    static Image decode(byte[] bytes) throws IOException {
+    static Image decode(byte[] bytes) throws IOException { return decode(bytes, 100); }
+
+    static Image decode(byte[] bytes, int samplingSize) throws IOException {
         try (var input = new MemoryCacheImageInputStream(new ByteArrayInputStream(bytes))) {
             var readers = ImageIO.getImageReaders(input);
             if (!readers.hasNext()) throw new IOException("资源图片格式无法识别");
@@ -23,7 +25,7 @@ final class ResourceIconImages {
                     throw new IOException("资源图片尺寸无效");
                 }
                 // Use one pixel grid for all formats, including WebP icons from project CDNs.
-                int sample = Math.max(1, Math.max(w, h) / 100);
+                int sample = Math.max(1, Math.max(w, h) / samplingSize);
                 var parameters = reader.getDefaultReadParam();
                 parameters.setSourceSubsampling(sample, sample, 0, 0);
                 var image = reader.read(0, parameters);

@@ -5,6 +5,7 @@ import io.pclnt.minecraft.MicrosoftLogin;
 import io.pclnt.minecraft.MicrosoftTokenCache;
 import io.pclnt.minecraft.PlayerProfile;
 import io.pclnt.minecraft.Yggdrasil;
+import io.pclnt.minecraft.YggdrasilTokenCache;
 import java.io.ByteArrayInputStream;
 import java.net.URI;
 import java.util.HashMap;
@@ -62,17 +63,26 @@ final class AccountPane {
     private final Runnable selectionChanged;
     private final Consumer<URI> openPage;
     private final java.util.function.BooleanSupplier gameRunning;
-    private final Yggdrasil yggdrasil = new Yggdrasil();
+    private final Yggdrasil yggdrasil;
     private final Map<UUID, Yggdrasil.Session> sessions = new HashMap<>();
-    private final MicrosoftLogin microsoft = new MicrosoftLogin(System.getenv()
-            .getOrDefault("PCLNT_MICROSOFT_CLIENT_ID", MicrosoftLogin.DEFAULT_CLIENT_ID));
+    private final MicrosoftLogin microsoft;
     private final Map<UUID, MicrosoftLogin.Session> microsoftSessions = new HashMap<>();
     private final MicrosoftTokenCache microsoftTokens;
+    private final YggdrasilTokenCache thirdPartyTokens;
     private final javafx.beans.property.SimpleBooleanProperty microsoftAppearanceBusy = new javafx.beans.property.SimpleBooleanProperty();
 
     AccountPane(ViewTransition transition, PlayerProfiles profiles, AppearanceOptions options,
                 Notifications notifications, Runnable selectionChanged,
                 Consumer<URI> openPage, java.util.function.BooleanSupplier gameRunning) {
+        this(transition, profiles, options, notifications, selectionChanged, openPage, gameRunning,
+                new Yggdrasil(), new MicrosoftLogin(System.getenv()
+                        .getOrDefault("PCLNT_MICROSOFT_CLIENT_ID", MicrosoftLogin.DEFAULT_CLIENT_ID)));
+    }
+
+    AccountPane(ViewTransition transition, PlayerProfiles profiles, AppearanceOptions options,
+                Notifications notifications, Runnable selectionChanged,
+                Consumer<URI> openPage, java.util.function.BooleanSupplier gameRunning,
+                Yggdrasil yggdrasil, MicrosoftLogin microsoft) {
         this.transition = transition;
         this.profiles = profiles;
         this.options = options;
@@ -80,14 +90,21 @@ final class AccountPane {
         this.selectionChanged = selectionChanged;
         this.openPage = openPage;
         this.gameRunning = gameRunning;
+        this.yggdrasil = yggdrasil;
+        this.microsoft = microsoft;
         microsoftTokens = new MicrosoftTokenCache(options.directory);
+        thirdPartyTokens = new YggdrasilTokenCache(options.directory);
         for (var profile : profiles.profiles()) {
-            if (!profile.microsoft()) continue;
             try {
-                var saved = microsoftTokens.read(profile);
-                if (saved != null) microsoftSessions.put(profile.id(), saved);
+                if (profile.microsoft()) {
+                    var saved = microsoftTokens.read(profile);
+                    if (saved != null) microsoftSessions.put(profile.id(), saved);
+                } else if (profile.thirdParty()) {
+                    var saved = thirdPartyTokens.read(profile);
+                    if (saved != null) sessions.put(profile.id(), saved);
+                }
             } catch (IOException failure) {
-                notifications.post("无法读取 " + profile.name() + " 的微软会话。", Notifications.Kind.ERROR);
+                notifications.post("无法读取 " + profile.name() + " 的登录会话。", Notifications.Kind.ERROR);
             }
         }
     }
@@ -95,22 +112,68 @@ final class AccountPane {
     PlayerProfile selected() { return profiles.selected(); }
     Yggdrasil yggdrasil() { return yggdrasil; }
     Yggdrasil.Session session(PlayerProfile profile) { return sessions.get(profile.id()); }
-    void session(PlayerProfile profile, Yggdrasil.Session session) { sessions.put(profile.id(), session); }
+    void session(PlayerProfile profile, Yggdrasil.Session session) {
+        if (session.selected() == null || !profile.uuid().equalsIgnoreCase(session.selected().id())
+                || !profile.server().equals(session.server().toString())) throw new IllegalArgumentException("第三方会话与此档案不符");
+        if (profiles.profiles().stream().noneMatch(current -> current.id().equals(profile.id()))) return;
+        if (sessions.put(profile.id(), session) == session) return;
+        try {
+            thirdPartyTokens.save(profile, session);
+        } catch (IOException failure) {
+            notifications.post("无法保存第三方会话，下次打开启动器时可能需要登录。", Notifications.Kind.ERROR);
+        }
+        rememberProfileName(profile, session.selected().name());
+    }
     MicrosoftLogin microsoft() { return microsoft; }
     MicrosoftLogin.Session microsoftSession(PlayerProfile profile) { return microsoftSessions.get(profile.id()); }
     void microsoftSession(PlayerProfile profile, MicrosoftLogin.Session session) {
+        if (!profile.microsoft() || !profile.uuid().equalsIgnoreCase(session.uuid())) {
+            throw new IllegalArgumentException("微软会话与此档案不符");
+        }
+        if (profiles.profiles().stream().noneMatch(current -> current.id().equals(profile.id()))) return;
         if (microsoftSessions.put(profile.id(), session) == session) return;
         try {
             microsoftTokens.save(profile.id(), session);
         } catch (IOException failure) {
             notifications.post("无法保存微软会话，下次打开启动器时可能需要登录。", Notifications.Kind.ERROR);
         }
+        rememberProfileName(profile, session.name());
+    }
+
+    private void rememberProfileName(PlayerProfile profile, String name) {
+        var current = profiles.profiles().stream().filter(item -> item.id().equals(profile.id())).findFirst().orElse(null);
+        if (current == null || current.name().equals(name)) return;
+        try {
+            profiles.put(new PlayerProfile(current.id(), name, current.uuid(), current.server(), current.microsoft()));
+            if (current.id().equals(selected() == null ? null : selected().id())) {
+                // The .NET view updates its bound name without reloading skin controls during login/launch.
+                if (transition.current() != null && transition.current().lookup(".profile-name")
+                        instanceof javafx.scene.control.Label displayedName) displayedName.setText(name);
+                selectionChanged.run();
+            }
+        } catch (IOException failure) {
+            notifications.post("无法保存服务器更新后的玩家 ID。", Notifications.Kind.ERROR);
+        }
+    }
+
+    void expireSession(PlayerProfile profile, Yggdrasil.Session previous) {
+        if (!sessions.remove(profile.id(), previous)) return;
+        removeThirdPartyToken(profile);
+        if (profile.id().equals(selected() == null ? null : selected().id())) show();
+    }
+
+    private void removeThirdPartyToken(PlayerProfile profile) {
+        try {
+            thirdPartyTokens.remove(profile.id());
+        } catch (IOException failure) {
+            notifications.post("无法删除已失效的第三方会话文件。", Notifications.Kind.ERROR);
+        }
     }
 
     void expireMicrosoftSession(PlayerProfile profile, MicrosoftLogin.Session previous) {
         if (!microsoftSessions.remove(profile.id(), previous)) return;
         removeMicrosoftToken(profile);
-        if (profile.equals(selected())) show();
+        if (profile.id().equals(selected() == null ? null : selected().id())) show();
     }
 
     private void removeMicrosoftToken(PlayerProfile profile) {
@@ -545,7 +608,15 @@ final class AccountPane {
     }
 
     private Node thirdPartyForm(PlayerProfile existing) {
-        var server = new TextField(existing == null ? "" : existing.server());
+        return thirdPartyForm(existing, "", "", "");
+    }
+
+    void createServerProfile(String address, String title, String register) {
+        transition.show(thirdPartyForm(null, address, title, register));
+    }
+
+    private Node thirdPartyForm(PlayerProfile existing, String address, String title, String register) {
+        var server = new TextField(existing == null ? address : existing.server());
         server.setPromptText("https://");
         server.setEditable(existing == null);
         var username = new TextField();
@@ -596,6 +667,17 @@ final class AccountPane {
         actions.setAlignment(Pos.CENTER);
         var form = new VBox(10, field("服务器", server), field("账号", username), field("密码", password), actions);
         form.setAlignment(Pos.CENTER_LEFT);
+        if (!title.isBlank()) form.getChildren().addFirst(label(title, "card-title"));
+        try {
+            var link = URI.create(register);
+            if ("https".equalsIgnoreCase(link.getScheme()) && link.getHost() != null && link.getUserInfo() == null) {
+                var signup = new Hyperlink("注册账号");
+                signup.setOnAction(event -> openPage.accept(link));
+                form.getChildren().add(signup);
+            }
+        } catch (IllegalArgumentException ignored) {
+            // The registration page is optional.
+        }
         return form;
     }
 
@@ -824,6 +906,7 @@ final class AccountPane {
                 sessions.remove(profile.id());
                 microsoftSessions.remove(profile.id());
                 if (profile.microsoft()) removeMicrosoftToken(profile);
+                if (profile.thirdParty()) removeThirdPartyToken(profile);
             });
         }
     }

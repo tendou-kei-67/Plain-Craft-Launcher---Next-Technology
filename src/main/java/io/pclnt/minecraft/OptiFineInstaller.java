@@ -28,7 +28,7 @@ public final class OptiFineInstaller {
     private static final Pattern DOWNLOAD = Pattern.compile("href=['\"](downloadx\\?f=[\\w.]+&(?:amp;)?x=[a-fA-F0-9]+)['\"]");
     private static final Pattern BMCL_EDITION = Pattern.compile("^(HD_U(?:_[A-Z]+)?)_([A-Z][0-9]+)(?:_(pre[0-9]+))?$");
     private static final Pattern ROW = Pattern.compile("<tr\\b[^>]*>.*?</tr>", Pattern.DOTALL);
-    private static final Pattern FORGE = Pattern.compile("<td class=['\"]colForge['\"]>\\s*Forge\\s+([\\d.]+)\\s*</td>");
+    private static final Pattern FORGE = Pattern.compile("<td\\b[^>]*class=['\"]colForge['\"][^>]*>(.*?)</td>",Pattern.DOTALL);
     private final HttpClient client;
     private final VanillaInstaller vanilla;
 
@@ -38,10 +38,18 @@ public final class OptiFineInstaller {
     }
 
     public record Release(String file, String version, boolean preview, String forgeVersion) {
+        public boolean supportsForge() {
+            String game = file.replaceFirst("^(?:preview_)?OptiFine_", "").split("_",2)[0];
+            return forgeVersion != null && !game.matches("1\\.13(?:\\.[0-9]+)?") && !game.matches("1\\.14(?:\\.[0-3])?");
+        }
+
         public boolean supports(ForgeInstaller.Release forge) {
-            if (forge == null || forge.distribution() != ForgeInstaller.Distribution.FORGE || forgeVersion.isBlank()) {
+            String game = file.replaceFirst("^(?:preview_)?OptiFine_", "").split("_",2)[0];
+            if (forge == null || forge.distribution() != ForgeInstaller.Distribution.FORGE || !supportsForge()
+                    || !forge.coordinate().startsWith(game + "-")) {
                 return false;
             }
+            if (forgeVersion.isBlank()) return true;
             return forgeVersion.contains(".") ? forgeVersion.equals(forge.version())
                     : forge.version().endsWith("." + forgeVersion);
         }
@@ -71,10 +79,10 @@ public final class OptiFineInstaller {
                 String file = VanillaInstaller.string(item, "filename");
                 String plain = file.replaceFirst("^preview_", "");
                 if (!plain.startsWith(prefix) || !file.matches("(?:preview_)?OptiFine_[\\w.]+\\.jar")) continue;
-                String forge = VanillaInstaller.string(item, "forge").replaceFirst("(?i)^Forge\\s+#?", "");
+                String forge = forgeVersion(VanillaInstaller.string(item, "forge"));
                 result.putIfAbsent(file, new Release(file,
                         plain.substring(prefix.length(), plain.length() - 4).replace('_', ' '),
-                        file.startsWith("preview_"), forge.matches("[0-9]+(?:\\.[0-9]+)*") ? forge : ""));
+                        file.startsWith("preview_"), forge));
             }
             return result.values().stream().sorted(Comparator.comparing(Release::preview)).toList();
         });
@@ -97,9 +105,16 @@ public final class OptiFineInstaller {
             }
             var forge = FORGE.matcher(rows.group());
             names.putIfAbsent(file, new Release(file, plain.substring(prefix.length(), plain.length() - 4).replace('_', ' '),
-                    file.startsWith("preview_"), forge.find() ? forge.group(1) : ""));
+                    file.startsWith("preview_"), forge.find() ? forgeVersion(forge.group(1)) : null));
         }
         return names.values().stream().sorted(Comparator.comparing(Release::preview)).toList();
+    }
+
+    static String forgeVersion(String field) {
+        String value = field.replaceAll("<[^>]+>", "").replace("&nbsp;", " ")
+                .replaceFirst("(?i)^\\s*Forge\\s*#?\\s*", "").strip();
+        if (value.isEmpty()) return "";
+        return value.matches("[0-9]+(?:\\.[0-9]+)*") ? value : null;
     }
 
     public VanillaInstaller.Instance install(VanillaCatalog.Version game, Release release,
@@ -112,10 +127,14 @@ public final class OptiFineInstaller {
         try {
             progress.accept(0, 0);
             Path jar = stage.resolve(name);
+            TaskIo.stage("optifine-download", "下载 OptiFine 主文件", 0, 1);
             download(game.id(), name, jar);
+            TaskIo.stage("optifine-download", "下载 OptiFine 主文件", 1, 1);
             var base = vanilla.install(game, (completed, total) -> progress.accept(completed, total + 1));
             if (usesLaunchWrapper(game.id())) {
+                TaskIo.stage("optifine-install", "安装 OptiFine", 0, 1);
                 var instance = installLegacy(base, name, jar);
+                TaskIo.stage("optifine-install", "安装 OptiFine", 1, 1);
                 progress.accept(1, 1);
                 return instance;
             }
@@ -125,6 +144,7 @@ public final class OptiFineInstaller {
             Files.copy(VanillaInstaller.clientJar(base), versionFolder.resolve(game.id() + ".jar"));
             Files.copy(VanillaInstaller.versionJson(base), versionFolder.resolve(game.id() + ".json"));
             Files.writeString(root.resolve("launcher_profiles.json"), "{\"profiles\":{},\"settings\":{}}");
+            TaskIo.stage("optifine-install", "安装 OptiFine", 0, 1);
             runInstaller(jar, root, log, required);
             var generated = new VanillaInstaller(client, root);
             var candidates = generated.installed().stream().filter(instance -> !instance.id().equals(game.id())).toList();
@@ -150,6 +170,7 @@ public final class OptiFineInstaller {
                 }
             }
             VanillaInstaller.publishVersion(target, profile);
+            TaskIo.stage("optifine-install", "安装 OptiFine", 1, 1);
             progress.accept(1, 1);
             return target;
         } finally {
@@ -175,7 +196,10 @@ public final class OptiFineInstaller {
         var mods = Files.createDirectories(target.directory().resolve("mods"));
         Path pending = Files.createTempFile(mods, "optifine-", ".part");
         try {
+            TaskIo.stage("optifine-download", "下载 OptiFine 主文件", 0, 1);
             download(game.id(), name, pending);
+            TaskIo.stage("optifine-download", "下载 OptiFine 主文件", 1, 1);
+            TaskIo.stage("optifine-install", "安装 OptiFine", 0, 1);
             try (var archive = new ZipFile(pending.toFile())) {
                 if (archive.size() == 0) {
                     throw new IOException("OptiFine 文件为空");
@@ -184,6 +208,7 @@ public final class OptiFineInstaller {
             VanillaInstaller.replace(pending, mods.resolve(name));
             profile.addProperty("id", target.id());
             VanillaInstaller.publishVersion(target, profile);
+            TaskIo.stage("optifine-install", "安装 OptiFine", 1, 1);
             progress.accept(1, 1);
             return target;
         } finally {
@@ -198,6 +223,17 @@ public final class OptiFineInstaller {
             throw new IOException("OptiFine 文件与所选游戏版本不一致");
         }
         return name;
+    }
+
+    String checkedFileName(VanillaCatalog.Version game, Release release) throws IOException {
+        String name = validateName(game, release);
+        if (OptiFabricInstaller.fineVersion(name, game.id()).isBlank()) throw new IOException("无效的 OptiFine 模组版本");
+        return name;
+    }
+
+    void downloadAsMod(VanillaCatalog.Version game, Release release, Path target) throws IOException, InterruptedException {
+        download(game.id(), checkedFileName(game, release), target);
+        if (!OptiFabricInstaller.isFineMod(target)) throw new IOException("OptiFine 模组文件无效");
     }
 
     private void download(String game, String name, Path target) throws IOException, InterruptedException {

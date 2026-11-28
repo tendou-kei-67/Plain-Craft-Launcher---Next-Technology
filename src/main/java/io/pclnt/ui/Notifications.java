@@ -90,7 +90,7 @@ final class Notifications {
         var header = new HBox(5, title, spacer, closeButton);
         header.setAlignment(Pos.CENTER_LEFT);
         header.getStyleClass().add("notification-header");
-        var scroll = new ScrollPane(history);
+        var scroll = new SpringScrollPane(history);
         scroll.setFitToWidth(true);
         scroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
         scroll.setFocusTraversable(true);
@@ -99,6 +99,7 @@ final class Notifications {
         history.getChildren().add(empty);
         var drawer = new BorderPane(scroll, header, null, null, null);
         drawer.setId("notificationDrawer");
+        drawer.setSnapToPixel(false);
         drawer.getStyleClass().add("notification-drawer");
         var width = frame.widthProperty().divide(4);
         drawer.minWidthProperty().bind(width);
@@ -112,6 +113,7 @@ final class Notifications {
         scrim.getStyleClass().add("notification-scrim");
         scrim.opacityProperty().bind(progress.multiply(.35));
         scrim.setOnMouseClicked(event -> setOpen(false));
+        drawerLayer.setSnapToPixel(false);
         drawerLayer.getChildren().addAll(scrim, drawer);
         drawerLayer.setVisible(false);
         toasts.setId("notificationToasts");
@@ -119,9 +121,14 @@ final class Notifications {
         toasts.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
         toasts.setMouseTransparent(true);
         StackPane.setAlignment(toasts, Pos.BOTTOM_LEFT);
-        StackPane.setMargin(toasts, new Insets(0, 20, 20, 0));
+        // The original toast's -20px resting offset also supplies the 20px right margin.
+        StackPane.setMargin(toasts, new Insets(0, 0, 20, 0));
         overlay.setManaged(false);
         overlay.setPickOnBounds(false);
+        var viewport = new Rectangle();
+        viewport.widthProperty().bind(overlay.widthProperty());
+        viewport.heightProperty().bind(overlay.heightProperty());
+        overlay.setClip(viewport);
         // The scrim and drawer must stay in front of the floating task button.
         floatingLayer.setPickOnBounds(false);
         overlay.getChildren().addAll(floatingLayer, toasts, drawerLayer);
@@ -185,6 +192,8 @@ final class Notifications {
         }
     }
 
+    void closeDrawer() { setOpen(false); }
+
     private void setOpen(boolean open) {
         if (open == opening) {
             return;
@@ -236,7 +245,7 @@ final class Notifications {
             label.getStyleClass().add("notification-toast");
             label.setAlignment(Pos.CENTER_LEFT);
             label.setMinWidth(0);
-            label.maxWidthProperty().bind(overlay.widthProperty().subtract(20));
+            label.maxWidthProperty().bind(overlay.widthProperty());
             label.setOpacity(0);
             label.setTranslateX(-70);
             label.minHeightProperty().bind(height);

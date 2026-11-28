@@ -36,7 +36,12 @@ final class CardHover {
         var frame = new javafx.beans.property.SimpleObjectProperty<Node>();
         Runnable update = () -> {
             var colors = ThemeMode.CardColors.of(frame.get());
-            tint.setFill(colors.surface());
+            Node page = card;
+            while (page != null && !page.getStyleClass().contains("page-host")) page = page.getParent();
+            boolean plain = page != null && page.getPseudoClassStates().contains(javafx.css.PseudoClass.getPseudoClass("plain-background"))
+                    && !page.getPseudoClassStates().contains(javafx.css.PseudoClass.getPseudoClass("photo-background"));
+            boolean dark = frame.get() != null && frame.get().getPseudoClassStates().contains(ThemeMode.DARK);
+            tint.setFill(plain ? javafx.scene.paint.Color.web(dark ? "#2A2D2F" : "#FBFCFF") : colors.surface());
             boolean over = card.isHover();
             var shade = (over ? colors.shadow() : colors.ink()).deriveColor(0, 1, 1, over ? .4 : .07);
             motion.stop();
@@ -49,10 +54,20 @@ final class CardHover {
             motion.play();
         };
         InvalidationListener themeChanged = ignored -> update.run();
+        var pageHost = new javafx.beans.property.SimpleObjectProperty<Node>();
         card.sceneProperty().addListener((observable, previous, scene) -> {
             if (frame.get() != null) frame.get().styleProperty().removeListener(themeChanged);
+            if (frame.get() != null) frame.get().getPseudoClassStates().removeListener(themeChanged);
+            if (pageHost.get() != null) pageHost.get().getPseudoClassStates().removeListener(themeChanged);
             frame.set(scene == null ? null : scene.lookup("#frame"));
-            if (frame.get() != null) frame.get().styleProperty().addListener(themeChanged);
+            Node page = card;
+            while (page != null && !page.getStyleClass().contains("page-host")) page = page.getParent();
+            pageHost.set(page);
+            if (page != null) page.getPseudoClassStates().addListener(themeChanged);
+            if (frame.get() != null) {
+                frame.get().styleProperty().addListener(themeChanged);
+                frame.get().getPseudoClassStates().addListener(themeChanged);
+            }
             update.run();
         });
         card.hoverProperty().addListener(ignored -> update.run());

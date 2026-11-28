@@ -49,6 +49,20 @@ final class SidebarItem extends StackPane {
         return new SidebarItem(pageButton(title, group, onSelect), icon, size, null);
     }
 
+    static void showVisiblePage(java.util.List<SidebarItem> items, ToggleGroup group, Runnable whenEmpty) {
+        Runnable select = () -> {
+            if (items.stream().anyMatch(item -> item.isVisible() && item.toggle().isSelected())) return;
+            var first = items.stream().filter(SidebarItem::isVisible).findFirst();
+            if (first.isPresent()) first.get().toggle().fire();
+            else {
+                group.selectToggle(null);
+                whenEmpty.run();
+            }
+        };
+        items.forEach(item -> item.visibleProperty().addListener((obs, old, visible) -> select.run()));
+        select.run();
+    }
+
     static SidebarItem page(String title, String icon, double size, ToggleGroup group, Runnable onSelect,
                             String action, String actionIcon, double actionSize, Runnable onAction) {
         var button = pageButton(title, group, onSelect);
