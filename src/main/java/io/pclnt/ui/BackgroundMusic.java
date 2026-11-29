@@ -59,7 +59,7 @@ final class BackgroundMusic implements AutoCloseable {
     }
 
     Node floatingButton() {
-        floating = new FloatingDiscButton("backgroundMusicFloat", "背景音乐", "lucide/music",
+        floating = new FloatingDiscButton("backgroundMusicFloat", "背景音乐", "pcl2.common.IconMusic",
                 count.greaterThan(0).and(options.visible(AppearanceOptions.MUSIC_FLOAT)), this::toggle);
         floating.rightClick(() -> next(true, true));
         floating.showProgress(progress);
@@ -491,7 +491,7 @@ final class BackgroundMusic implements AutoCloseable {
         if (floating == null) return;
         String text = current == null ? "背景音乐" : (playing ? "正在播放：" : "已暂停：") + title(current)
                 + "\n左键" + (playing ? "暂停" : "恢复播放") + "，右键" + (tracks.size() == 1 ? "重新从头播放。" : "播放下一曲。");
-        floating.updateIcon(playing ? "lucide/music" : "lucide/play", playing ? 16 : 13, text);
+        floating.updateIcon(playing ? "pcl2.common.IconMusic" : "pcl2.common.IconPlay", playing ? 16 : 12.8, text);
     }
 
     private static String title(Path path) {

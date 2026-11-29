@@ -11,6 +11,7 @@ import javafx.scene.Node;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.ScrollBar;
 import javafx.scene.layout.BorderPane;
+import javafx.scene.layout.Pane;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
@@ -22,7 +23,7 @@ final class ViewTransition {
 
     private final StackPane host;
     private final Type type;
-    private final Region sidebarBackground;
+    private final Pane sidebarBackground;
     private Node requested;
     private Node displayed;
     private ParallelTransition motion;
@@ -38,8 +39,9 @@ final class ViewTransition {
         clip.heightProperty().bind(host.heightProperty());
         host.setClip(clip);
 
-        sidebarBackground = type == Type.MAIN ? new Region() : null;
+        sidebarBackground = type == Type.MAIN ? new Pane() : null;
         if (sidebarBackground != null) {
+            MaterialBackdrop.install(sidebarBackground, 0, true);
             sidebarBackground.getStyleClass().add("sidebar-background");
             sidebarBackground.setMouseTransparent(true);
             sidebarBackground.setMinWidth(0);

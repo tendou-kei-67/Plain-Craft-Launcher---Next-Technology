@@ -23,7 +23,6 @@ import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.Parent;
-import javafx.scene.control.ComboBox;
 import javafx.scene.control.Button;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.ButtonType;
@@ -60,7 +59,8 @@ final class InstanceResourcesPage {
     private final TaskMonitor tasks;
     private final TextField search = new TextField();
     private final VBox rows = new VBox(3);
-    private final ComboBox<String> filter = new ComboBox<>();
+    private final javafx.scene.control.ToggleGroup filters = new javafx.scene.control.ToggleGroup();
+    private final FilterPill updateFilter = new FilterPill("可更新", filters);
     private final SimpleBooleanProperty working = new SimpleBooleanProperty();
     private final SimpleBooleanProperty exporting = new SimpleBooleanProperty();
     private final Label identificationStatus = label("", "help-row-description");
@@ -121,16 +121,26 @@ final class InstanceResourcesPage {
         search.setPromptText("搜索资源名称或文件名");
         search.getStyleClass().addAll("account-input", "help-search");
         search.textProperty().addListener(ignored -> render());
-        filter.getItems().setAll("全部", "已启用", "已禁用");
-        if (datapackSelection != null) filter.getItems().add("不可用");
-        filter.getSelectionModel().selectFirst();
-        filter.getStyleClass().add("account-input");
-        filter.valueProperty().addListener(ignored -> render());
+        var filterRow = new FlowPane(4, 3);
+        if (datapackSelection != null) {
+            var names = List.of("全部", "已启用", "已禁用", "不可用");
+            for (int index = 0; index < names.size(); index++) {
+                var choice = new FilterPill(names.get(index), filters);
+                choice.setUserData(index);
+                filterRow.getChildren().add(choice);
+            }
+            updateFilter.setUserData(4);
+            updateFilter.managedProperty().bind(updateFilter.visibleProperty());
+            updateFilter.setVisible(false);
+            filterRow.getChildren().add(updateFilter);
+            filters.selectToggle((FilterPill) filterRow.getChildren().getFirst());
+            filters.selectedToggleProperty().addListener(ignored -> render());
+        }
         var add = button("从文件安装", this::importFile);
         add.disableProperty().bind(working);
         var actions = new FlowPane(10, 8, button("打开文件夹", this::openFolder), add,
                 button("下载新资源", () -> browse.accept(kind)), button("刷新", this::refresh));
-        var card = datapackSelection != null ? PclCard.fixed(kind.toString(), filter, rows) : PclCard.fixed(kind.toString(), rows);
+        var card = datapackSelection != null ? PclCard.fixed(kind.toString(), filterRow, rows) : PclCard.fixed(kind.toString(), rows);
         if (datapackSelection != null) {
             var export = button("导出信息", this::exportDatapacks);
             export.disableProperty().bind(working.or(exporting));
@@ -289,8 +299,7 @@ final class InstanceResourcesPage {
             updates = result.updates().candidates();
             identificationStatus.setText(result.versionUnavailable() ? "无法读取实例游戏版本"
                     : !result.unavailable().isEmpty() || !result.updates().unavailable().isEmpty() ? "部分资源来源暂不可用" : "");
-            if (!updates.isEmpty() && !filter.getItems().contains("可更新")) filter.getItems().add("可更新");
-            else if (updates.isEmpty() && filter.getSelectionModel().getSelectedIndex() != 4) filter.getItems().remove("可更新");
+            updateFilter.setVisible(!updates.isEmpty() || updateFilter.isSelected());
             render();
         });
         task.setOnFailed(event -> {
@@ -318,7 +327,8 @@ final class InstanceResourcesPage {
 
     private void render() {
         var term = search.getText().strip().toLowerCase(Locale.ROOT);
-        int mode = filter.getSelectionModel().getSelectedIndex();
+        var selectedFilter = filters.getSelectedToggle();
+        int mode = selectedFilter == null ? 0 : (int) selectedFilter.getUserData();
         var matching = files.stream().filter(file -> filename(file).toLowerCase(Locale.ROOT).contains(term)
                         || matchesTitle(file, term))
                 .filter(file -> matchesState(file, mode));

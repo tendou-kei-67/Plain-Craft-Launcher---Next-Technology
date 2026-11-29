@@ -75,30 +75,43 @@ final class ResourceFileVersions {
 
     List<String> choices() { return choices; }
 
+    List<String> loaderChoices() {
+        if (!splitLoaders) return List.of();
+        return files.stream().flatMap(file -> loaders(file).stream()).distinct()
+                .sorted(Comparator.comparing(ResourceFileVersions::loaderName)).toList();
+    }
+
     String initialChoice() {
         return !targetVersion.isBlank() && files.stream().anyMatch(file -> versions(file).contains(targetVersion))
                 && choices.contains(layout.name(targetVersion)) ? layout.name(targetVersion) : "";
     }
 
     List<Card> cards(String choice) {
+        return cards(choice, "");
+    }
+
+    List<Card> cards(String choice, String loaderChoice) {
         var exactLayout = new Layout(false, false);
         var groups = new TreeMap<Group, LinkedHashSet<File>>(Comparator.comparing(Group::version, VERSION_ORDER)
                 .thenComparing(Group::loader));
         var target = new LinkedHashSet<File>();
-        var targetGroup = new Group(targetVersion, loaderName(targetLoader));
+        var matchLoader = loaderChoice.isEmpty() ? targetLoader : loaderChoice;
+        var targetGroup = new Group(targetVersion, loaderName(matchLoader));
         for (var file : files) {
             var versions = versions(file);
             var fileLoaders = loaders(file);
+            if (!loaderChoice.isEmpty() && !fileLoaders.contains(loaderChoice)) continue;
             for (var version : versions) {
                 if (!choice.isEmpty() && !choice.equals(layout.name(version))) continue;
                 String name = exactLayout.name(version);
                 var prefixes = splitLoaders && RELEASE.matcher(name).matches() && !fileLoaders.isEmpty()
-                        ? fileLoaders.stream().map(ResourceFileVersions::loaderName).toList() : List.of("");
+                        ? fileLoaders.stream().filter(loader -> loaderChoice.isEmpty() || loaderChoice.equals(loader))
+                                .map(ResourceFileVersions::loaderName).toList() : List.of("");
                 for (var prefix : prefixes) {
                     groups.computeIfAbsent(new Group(name, prefix), key -> new LinkedHashSet<>()).add(file);
                 }
                 if (!targetVersion.isEmpty() && version.equals(targetVersion)
-                        && (targetLoader.isEmpty() || fileLoaders.contains(targetLoader))) target.add(file);
+                        && (matchLoader.isEmpty() || fileLoaders.contains(matchLoader))) target.add(file);
             }
         }
         var cards = new ArrayList<Card>();
@@ -136,7 +149,7 @@ final class ResourceFileVersions {
                 .filter(LOADER_NAMES::containsKey).distinct().toList();
     }
 
-    private static String loaderName(String key) {
+    static String loaderName(String key) {
         return LOADER_NAMES.getOrDefault(key, key);
     }
 

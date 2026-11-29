@@ -139,7 +139,8 @@ final class ThemeMode {
                 + ";-hover:" + (dark ? oklch(.32, .055, hue) : colors[6])
                 + ";-pressed:" + (dark ? oklch(.39, .07, hue) : colors[5])
                 + ";-title-start:" + (dark ? oklch(.40, .10, hue) : colors[1])
-                + ";-title-center:" + (scheme == 0 ? "#00BBFF" : dark ? oklch(.45, .11, hue) : colors[2])
+                + ";-title-center:" + (scheme == 0 ? "#00BBFF" : dark && scheme == 1 ? "#2A80E3"
+                        : dark ? oklch(.45, .11, hue) : colors[2])
                 + ";-title-end:" + (dark ? oklch(.40, .10, hue) : colors[1])
                 + ";-extra-base:" + (dark ? oklch(.45, .11, hue) : colors[2])
                 + ";-extra-hover:" + (dark ? oklch(.55, .12, hue) : colors[3])
@@ -173,13 +174,13 @@ final class ThemeMode {
     }
 
     record CardColors(javafx.scene.paint.Color ink, javafx.scene.paint.Color highlight,
-                      javafx.scene.paint.Color shadow, javafx.scene.paint.Color surface) {
-        private static CardColors from(String ink, String highlight, String shadow, String surface) {
+                      javafx.scene.paint.Color shadow) {
+        private static CardColors from(String ink, String highlight, String shadow) {
             return new CardColors(javafx.scene.paint.Color.web(ink), javafx.scene.paint.Color.web(highlight),
-                    javafx.scene.paint.Color.web(shadow), javafx.scene.paint.Color.web(surface, .733));
+                    javafx.scene.paint.Color.web(shadow));
         }
 
-        private static final CardColors DEFAULT = from("#343d4a", "#0b5bcb", "#4890f5", "#e0eafd");
+        private static final CardColors DEFAULT = from("#343d4a", "#0b5bcb", "#4890f5");
         private static final java.util.Map<Integer, CardColors> THEMED = new java.util.HashMap<>();
 
         static CardColors of(Node frame) {
@@ -191,8 +192,15 @@ final class ThemeMode {
             if (!dark && scheme == 1) return DEFAULT;
             return THEMED.computeIfAbsent((dark ? 3 : 0) + scheme, ignored -> {
                 var colors = accentColors(dark, scheme);
-                return from(colors[0], colors[1], colors[3], colors[6]);
+                return from(colors[0], colors[1], colors[3]);
             });
+        }
+
+        static javafx.scene.paint.Color plainHover(Node frame) {
+            boolean dark = frame != null && frame.getPseudoClassStates().contains(DARK);
+            boolean sky = frame != null && frame.getPseudoClassStates().contains(PseudoClass.getPseudoClass("sky-blue"));
+            return javafx.scene.paint.Color.web(dark ? (sky ? "#2d393d" : "#31353b")
+                    : (sky ? "#edf9fd" : "#f0f5fc"));
         }
     }
 

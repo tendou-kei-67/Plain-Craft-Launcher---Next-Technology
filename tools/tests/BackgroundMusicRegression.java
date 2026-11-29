@@ -94,7 +94,7 @@ public final class BackgroundMusicRegression {
                 check(root.lookupAll(".pcl-side-button").stream().filter(ButtonBase.class::isInstance)
                         .map(ButtonBase.class::cast).noneMatch(tab -> tab.getText().equals("主题") && effectivelyVisible(tab)),
                         "Theme sidebar should respond immediately");
-                later(300, BackgroundMusicRegression::clear);
+                later(300, () -> Platform.runLater(BackgroundMusicRegression::clear));
             });
         });
     }

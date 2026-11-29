@@ -16,45 +16,67 @@ final class CardHover {
     private CardHover() {}
 
     static void install(Pane card, Label title) {
-        MaterialBackdrop.install(card);
+        install(card, title, true);
+    }
+
+    static void installOutline(Pane card) {
+        install(card, null, false);
+    }
+
+    private static void install(Pane card, Label title, boolean hoverTint) {
         var base = ThemeMode.CardColors.of(null);
-        var tint = new Rectangle();
-        tint.getStyleClass().add("pcl-card-tint");
-        tint.setManaged(false);
-        tint.setMouseTransparent(true);
-        tint.widthProperty().bind(card.widthProperty());
-        tint.heightProperty().bind(card.heightProperty());
-        tint.setArcWidth(10);
-        tint.setArcHeight(10);
-        tint.setOpacity(0);
-        card.getChildren().add(1, tint);
+        // Account controls already sit on the sidebar's blurred backdrop.
+        MaterialBackdrop.install(card, 5, hoverTint);
+        var tint = hoverTint ? installTint(card) : null;
+        var outline = new Rectangle();
+        outline.setManaged(false);
+        outline.setMouseTransparent(true);
+        outline.setFill(null);
+        outline.setStrokeType(javafx.scene.shape.StrokeType.INSIDE);
+        outline.setStrokeWidth(1);
+        outline.setStroke(base.ink().deriveColor(0, 1, 1, .07));
+        outline.widthProperty().bind(card.widthProperty());
+        outline.heightProperty().bind(card.heightProperty());
+        outline.setArcWidth(10);
+        outline.setArcHeight(10);
+        card.getChildren().add(outline);
         var shadow = new DropShadow(3, base.ink().deriveColor(0, 1, 1, .07));
         shadow.setOffsetY(1);
         card.setEffect(shadow);
         if (title != null) title.setTextFill(base.ink());
         var motion = new Timeline();
         var frame = new javafx.beans.property.SimpleObjectProperty<Node>();
+        var pageHost = new javafx.beans.property.SimpleObjectProperty<Node>();
         Runnable update = () -> {
             var colors = ThemeMode.CardColors.of(frame.get());
             Node page = card;
-            while (page != null && !page.getStyleClass().contains("page-host")) page = page.getParent();
-            boolean plain = page != null && page.getPseudoClassStates().contains(javafx.css.PseudoClass.getPseudoClass("plain-background"))
-                    && !page.getPseudoClassStates().contains(javafx.css.PseudoClass.getPseudoClass("photo-background"));
-            boolean dark = frame.get() != null && frame.get().getPseudoClassStates().contains(ThemeMode.DARK);
-            tint.setFill(plain ? javafx.scene.paint.Color.web(dark ? "#2A2D2F" : "#FBFCFF") : colors.surface());
+            boolean home = false;
+            while (page != null && !page.getStyleClass().contains("page-host")) {
+                home |= page.getStyleClass().contains("launch-pane");
+                page = page.getParent();
+            }
+            boolean translucent = pageHost.get() != null
+                    && pageHost.get().getPseudoClassStates().contains(WindowAppearance.TRANSLUCENT);
             boolean over = card.isHover();
             var shade = (over ? colors.shadow() : colors.ink()).deriveColor(0, 1, 1, over ? .4 : .07);
             motion.stop();
             var values = new java.util.ArrayList<KeyValue>();
-            values.add(new KeyValue(tint.opacityProperty(), over ? 1 : 0, Interpolator.LINEAR));
+            if (tint != null) {
+                boolean dark = frame.get() != null && frame.get().getPseudoClassStates().contains(ThemeMode.DARK);
+                tint.setFill(home ? ThemeMode.CardColors.plainHover(frame.get())
+                        : javafx.scene.paint.Color.web(dark ? "#2a2d2f" : "#fbfcff"));
+                // MyCard keeps the shared brush alpha when hovered over wallpaper.
+                tint.setVisible(!translucent);
+                values.add(new KeyValue(tint.opacityProperty(), over && !translucent ? 1 : 0, Interpolator.LINEAR));
+            }
             values.add(new KeyValue(shadow.colorProperty(), shade, Interpolator.LINEAR));
+            values.add(new KeyValue(outline.strokeProperty(), shade, Interpolator.LINEAR));
             if (title != null) values.add(new KeyValue(title.textFillProperty(),
                     over ? colors.highlight() : colors.ink(), Interpolator.LINEAR));
             motion.getKeyFrames().setAll(new KeyFrame(Duration.millis(90), values.toArray(KeyValue[]::new)));
             motion.play();
         };
         InvalidationListener themeChanged = ignored -> update.run();
-        var pageHost = new javafx.beans.property.SimpleObjectProperty<Node>();
         card.sceneProperty().addListener((observable, previous, scene) -> {
             if (frame.get() != null) frame.get().styleProperty().removeListener(themeChanged);
             if (frame.get() != null) frame.get().getPseudoClassStates().removeListener(themeChanged);
@@ -71,5 +93,19 @@ final class CardHover {
             update.run();
         });
         card.hoverProperty().addListener(ignored -> update.run());
+    }
+
+    private static Rectangle installTint(Pane card) {
+        var tint = new Rectangle();
+        tint.getStyleClass().add("pcl-card-tint");
+        tint.setManaged(false);
+        tint.setMouseTransparent(true);
+        tint.widthProperty().bind(card.widthProperty());
+        tint.heightProperty().bind(card.heightProperty());
+        tint.setArcWidth(10);
+        tint.setArcHeight(10);
+        tint.setOpacity(0);
+        card.getChildren().add(1, tint);
+        return tint;
     }
 }

@@ -1,8 +1,10 @@
 package io.pclnt.ui;
 
 import javafx.animation.KeyFrame;
+import javafx.animation.KeyValue;
 import javafx.animation.Timeline;
 import javafx.application.Platform;
+import javafx.beans.property.ReadOnlyBooleanWrapper;
 import javafx.beans.property.ReadOnlyObjectWrapper;
 import javafx.scene.SnapshotParameters;
 import javafx.scene.Group;
@@ -14,55 +16,61 @@ import javafx.scene.image.WritableImage;
 import javafx.scene.layout.Pane;
 import javafx.scene.layout.StackPane;
 import javafx.scene.paint.Color;
+import javafx.scene.shape.Rectangle;
 import javafx.scene.transform.NonInvertibleTransformException;
 import javafx.scene.transform.Scale;
 import javafx.util.Duration;
 
-/** Captures the launcher background once, so all cards can display the same blurred surface. */
+/** Shares the wallpaper and the PCL-CE background brush between cards and the sidebar. */
 final class MaterialBackdrop {
     private record Frame(WritableImage image, double width, double height, double scale) {}
 
+    // ThemeService derives TransparentBackground from neutral OKLCH L=.995/.3 and ABackground=.824.
+    private static final Color LIGHT_BRUSH = Color.rgb(253, 253, 253, .824);
+    private static final Color DARK_BRUSH = Color.rgb(46, 46, 46, .824);
+    private final ReadOnlyObjectWrapper<Color> brush = new ReadOnlyObjectWrapper<>();
+    private final ReadOnlyBooleanWrapper translucent = new ReadOnlyBooleanWrapper();
     private final ReadOnlyObjectWrapper<Frame> frame = new ReadOnlyObjectWrapper<>();
     private final AppearanceOptions options;
     private final StackPane host;
     private final StackPane background;
+    private final Timeline brushMotion = new Timeline();
     private final Timeline videoFrames;
     private boolean queued;
     private boolean pending;
     private boolean videoPlaying;
     private long revision;
 
-    static void install(Pane card) {
+    static void install(Pane surface, double radius, boolean blur) {
+        var color = new Rectangle();
+        color.widthProperty().bind(surface.widthProperty());
+        color.heightProperty().bind(surface.heightProperty());
         var view = new ImageView();
-        view.setMouseTransparent(true);
-        view.setOpacity(.42);
         view.setSmooth(true);
-        var clip = new javafx.scene.shape.Rectangle();
-        clip.widthProperty().bind(card.widthProperty());
-        clip.heightProperty().bind(card.heightProperty());
-        clip.setArcWidth(10);
-        clip.setArcHeight(10);
-        var layer = new Group(view);
+        var clip = new Rectangle();
+        clip.widthProperty().bind(surface.widthProperty());
+        clip.heightProperty().bind(surface.heightProperty());
+        clip.setArcWidth(radius * 2);
+        clip.setArcHeight(radius * 2);
+        // Replace the unblurred backdrop first, then paint the shared translucent brush once.
+        var layer = new Group(view, color);
         layer.setManaged(false);
         layer.setMouseTransparent(true);
         layer.setClip(clip);
+        layer.setVisible(false);
         view.setVisible(false);
-        view.setId("cardMaterial");
-        card.getChildren().addFirst(layer);
+        surface.getChildren().addFirst(layer);
         var source = new javafx.beans.property.SimpleObjectProperty<Frame>();
         var owner = new javafx.beans.property.SimpleObjectProperty<MaterialBackdrop>();
         Runnable position = () -> {
             var backdrop = owner.get();
-            if (source.get() == null || backdrop == null || card.getScene() == null
-                    || backdrop.host.getPseudoClassStates().contains(javafx.css.PseudoClass.getPseudoClass("plain-background"))
-                    && !backdrop.host.getPseudoClassStates().contains(javafx.css.PseudoClass.getPseudoClass("photo-background"))
-                    || card.getWidth() < 1 || card.getHeight() < 1) {
+            if (source.get() == null || backdrop == null || surface.getScene() == null
+                    || surface.getWidth() < 1 || surface.getHeight() < 1) {
                 view.setVisible(false);
                 return;
             }
             try {
-                // Map the shared surface into the card's coordinates before applying its rounded clip.
-                var transform = card.getLocalToSceneTransform().createInverse()
+                var transform = surface.getLocalToSceneTransform().createInverse()
                         .createConcatenation(backdrop.host.getLocalToSceneTransform());
                 view.getTransforms().setAll(transform);
                 view.setVisible(true);
@@ -70,26 +78,33 @@ final class MaterialBackdrop {
                 view.setVisible(false);
             }
         };
-        var relocate = (javafx.beans.InvalidationListener) ignored -> position.run();
-        card.widthProperty().addListener(relocate);
-        card.heightProperty().addListener(relocate);
-        card.localToSceneTransformProperty().addListener(relocate);
-        source.addListener((observable, old, next) -> {
-            view.setImage(next == null ? null : next.image());
-            // Snapshot dimensions round up to pixel boundaries. Keep that padding at the edge.
-            view.setFitWidth(next == null ? 0 : next.image().getWidth() / next.scale());
-            view.setFitHeight(next == null ? 0 : next.image().getHeight() / next.scale());
-            position.run();
-        });
-        card.sceneProperty().addListener((observable, old, scene) -> {
+        if (blur) {
+            var relocate = (javafx.beans.InvalidationListener) ignored -> position.run();
+            surface.widthProperty().addListener(relocate);
+            surface.heightProperty().addListener(relocate);
+            surface.localToSceneTransformProperty().addListener(relocate);
+            source.addListener((observable, old, next) -> {
+                view.setImage(next == null ? null : next.image());
+                // Snapshot dimensions round up to pixel boundaries. Keep that padding at the edge.
+                view.setFitWidth(next == null ? 0 : next.image().getWidth() / next.scale());
+                view.setFitHeight(next == null ? 0 : next.image().getHeight() / next.scale());
+                position.run();
+            });
+        }
+        surface.sceneProperty().addListener((observable, old, scene) -> {
             source.unbind();
             owner.set(null);
             source.set(null);
+            color.fillProperty().unbind();
+            layer.visibleProperty().unbind();
+            layer.setVisible(false);
             if (scene != null) {
-                for (Parent parent = card.getParent(); parent != null; parent = parent.getParent()) {
+                for (Parent parent = surface.getParent(); parent != null; parent = parent.getParent()) {
                     if (parent.getProperties().get(MaterialBackdrop.class) instanceof MaterialBackdrop backdrop) {
                         owner.set(backdrop);
-                        source.bind(backdrop.frame);
+                        if (blur) source.bind(backdrop.frame);
+                        color.fillProperty().bind(backdrop.brush);
+                        layer.visibleProperty().bind(backdrop.translucent);
                         break;
                     }
                 }
@@ -97,10 +112,22 @@ final class MaterialBackdrop {
         });
     }
 
-    MaterialBackdrop(AppearanceOptions options, StackPane host, StackPane background) {
+    MaterialBackdrop(AppearanceOptions options, Node window, StackPane host, StackPane background) {
         this.options = options;
         this.host = host;
         this.background = background;
+        brush.set(window.getPseudoClassStates().contains(ThemeMode.DARK) ? DARK_BRUSH : LIGHT_BRUSH);
+        window.getPseudoClassStates().addListener((javafx.collections.SetChangeListener<javafx.css.PseudoClass>) change -> {
+            if (!ThemeMode.DARK.equals(change.getElementAdded()) && !ThemeMode.DARK.equals(change.getElementRemoved())) return;
+            var target = change.wasAdded() ? DARK_BRUSH : LIGHT_BRUSH;
+            brushMotion.stop();
+            if (host.getScene() == null || !translucent.get()) {
+                brush.set(target);
+            } else {
+                brushMotion.getKeyFrames().setAll(new KeyFrame(Duration.millis(300), new KeyValue(brush, target)));
+                brushMotion.play();
+            }
+        });
         host.getProperties().put(MaterialBackdrop.class, this);
         videoFrames = new Timeline(new KeyFrame(Duration.millis(100), event -> {
             queueCapture();
@@ -110,11 +137,16 @@ final class MaterialBackdrop {
         options.materialRadius.addListener(ignored -> update());
         options.materialSampling.addListener(ignored -> invalidate());
         options.materialMethod.addListener(ignored -> invalidate());
-        host.getPseudoClassStates().addListener((javafx.beans.InvalidationListener) ignored -> update());
         host.backgroundProperty().addListener(ignored -> {
             frame.set(null);
             invalidate();
         });
+    }
+
+    void setTranslucent(boolean value) {
+        if (translucent.get() == value) return;
+        translucent.set(value);
+        update();
     }
 
     void setVideoPlaying(boolean value) {
@@ -156,9 +188,7 @@ final class MaterialBackdrop {
     }
 
     private boolean active() {
-        boolean plain = host.getPseudoClassStates().contains(javafx.css.PseudoClass.getPseudoClass("plain-background"))
-                && !host.getPseudoClassStates().contains(javafx.css.PseudoClass.getPseudoClass("photo-background"));
-        return !plain && options.materialEnabled.get() && options.materialRadius.get() > 0;
+        return translucent.get() && options.materialEnabled.get() && options.materialRadius.get() > 0;
     }
 
     private void capture() {

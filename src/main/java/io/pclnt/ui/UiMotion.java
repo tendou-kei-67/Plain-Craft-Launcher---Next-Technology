@@ -37,6 +37,8 @@ final class UiMotion {
     static final Interpolator TOAST_ENTER = additive(.4, 200, 400, OUT_MIDDLE, ELASTIC_OUT_WEAK);
     static final Interpolator IN_OUT_WEAK = curve(t -> t < 0.5
             ? 2 * t * t : 1 - 2 * (1 - t) * (1 - t));
+    static final Interpolator EXTRA_RIPPLE = curve(t -> t < .3
+            ? .3 * Math.pow(t / .3, 4) : .3 + .7 * OUT_STRONG.interpolate(0.0, 1.0, (t - .3) / .7));
 
     private static final Color ACCENT = Color.web("#087bea");
     private static final Color LIGHT_ACCENT = Color.web("#9acbff");
@@ -73,6 +75,18 @@ final class UiMotion {
         return new Timeline(
                 new KeyFrame(Duration.millis(delay), new KeyValue(property, property.get())),
                 new KeyFrame(Duration.millis(delay + millis), new KeyValue(property, target, easing)));
+    }
+
+    static Timeline pressExtra(DoubleProperty scale) {
+        double start = scale.get();
+        var easing = new Interpolator() {
+            @Override protected double curve(double fraction) { return fraction; }
+            @Override public double interpolate(double from, double to, double fraction) {
+                return start + (.85 - start) * OUT_STRONG.interpolate(0.0, 1.0, fraction)
+                        - .05 * OUT_MIDDLE.interpolate(0.0, 1.0, Math.min(1, fraction * 800 / 60));
+            }
+        };
+        return track(scale, .8, 0, 800, easing);
     }
 
     static void revealActions(Node row, Node actions, int enterDelay, int enterTime, int exitTime) {
@@ -213,10 +227,10 @@ final class UiMotion {
                 return login ? (dark.get() ? Color.web("#065cae") : ACCENT) : Color.WHITE;
             }
             if (button.isArmed()) {
-                return login ? Color.web(dark.get() ? "#35597d" : "#d6e9fc") : Color.rgb(0, 0, 0, .20);
+                return login ? Color.web(dark.get() ? "#35597d" : "#d6e9fc") : Color.rgb(255, 255, 255, 120.0 / 255);
             }
             if (button.isHover()) {
-                return login ? Color.web(dark.get() ? "#294664" : "#e9f3ff") : Color.rgb(255, 255, 255, .10);
+                return login ? Color.web(dark.get() ? "#294664" : "#e9f3ff") : Color.rgb(255, 255, 255, 50.0 / 255);
             }
             return Color.TRANSPARENT;
         }

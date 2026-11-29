@@ -22,7 +22,7 @@ final class DetailTitle {
     DetailTitle(StackPane host, Node brand, Node navigation) {
         this.brand = brand;
         this.navigation = navigation;
-        var button = TaskMonitor.iconButton("返回上一页", "lucide/arrow-left", 19, () -> {
+        var button = TaskMonitor.iconButton("返回上一页", "lucide/arrow-left", 18, () -> {
             if (back != null) back.run();
         });
         button.getStyleClass().add("detail-title-back");

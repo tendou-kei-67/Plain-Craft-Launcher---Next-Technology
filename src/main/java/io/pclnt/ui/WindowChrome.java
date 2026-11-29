@@ -73,7 +73,7 @@ final class WindowChrome {
         });
     }
 
-    void open() {
+    void open(Runnable onOpened) {
         frame.setOpacity(0);
         frame.setTranslateY(60);
         frame.setRotate(-4);
@@ -82,6 +82,9 @@ final class WindowChrome {
                 UiMotion.track(frame.opacityProperty(), 1, 100, 250, Interpolator.LINEAR),
                 UiMotion.track(frame.translateYProperty(), 0, 100, 600, UiMotion.BACK_WEAK),
                 UiMotion.track(frame.rotateProperty(), 0, 100, 500, UiMotion.BACK_WEAK));
+        var opening = new javafx.animation.PauseTransition(Duration.millis(700));
+        opening.setOnFinished(event -> { if (stage.isShowing() && !closing) onOpened.run(); });
+        opening.play();
         motion.play();
     }
 

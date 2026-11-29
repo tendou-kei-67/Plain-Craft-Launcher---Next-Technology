@@ -12,6 +12,7 @@ import javafx.scene.layout.Background;
 import javafx.scene.layout.BackgroundFill;
 import javafx.scene.layout.Border;
 import javafx.scene.layout.BorderStroke;
+import javafx.scene.layout.Region;
 import javafx.scene.paint.Color;
 import javafx.scene.paint.Paint;
 import javafx.util.Duration;
@@ -19,12 +20,26 @@ import javafx.util.Duration;
 /** Animates the paints selected by CSS, including the current light or dark palette. */
 public final class PclButtonSkin extends ButtonSkin {
     private final boolean icon;
+    private final Region iconHoverDisc;
 
     public PclButtonSkin(Button button) {
         super(button);
         var styles = button.getStyleClass();
         icon = styles.contains("pcl-action-icon") || styles.contains("pcl-side-icon")
                 || styles.contains("window-button") || styles.contains("notification-close");
+        if (styles.contains("window-button") || styles.contains("detail-title-back")) {
+            iconHoverDisc = new Region();
+            iconHoverDisc.getStyleClass().add("icon-hover-disc");
+            iconHoverDisc.setManaged(false);
+            iconHoverDisc.setMouseTransparent(true);
+            getChildren().addFirst(iconHoverDisc);
+            var discPaint = new PaintMotion<>(button, iconHoverDisc.backgroundProperty(), PclButtonSkin::background, true);
+            registerChangeListener(iconHoverDisc.backgroundProperty(), ignored -> discPaint.changed());
+            registerChangeListener(button.graphicProperty(), ignored -> bindDiscScale());
+            bindDiscScale();
+        } else {
+            iconHoverDisc = null;
+        }
         if (icon) UiMotion.installIconPress(button);
         else if (!styles.contains("pcl-card-toggle")) UiMotion.installPress(button);
         var background = new PaintMotion<>(button, button.backgroundProperty(), PclButtonSkin::background, icon);
@@ -33,6 +48,19 @@ public final class PclButtonSkin extends ButtonSkin {
         registerChangeListener(button.backgroundProperty(), ignored -> background.changed());
         registerChangeListener(button.borderProperty(), ignored -> border.changed());
         registerChangeListener(button.textFillProperty(), ignored -> ink.changed());
+    }
+
+    private void bindDiscScale() {
+        var artwork = getSkinnable().getGraphic();
+        iconHoverDisc.scaleXProperty().unbind();
+        iconHoverDisc.scaleYProperty().unbind();
+        if (artwork == null) {
+            iconHoverDisc.setScaleX(1);
+            iconHoverDisc.setScaleY(1);
+        } else {
+            iconHoverDisc.scaleXProperty().bind(artwork.scaleXProperty());
+            iconHoverDisc.scaleYProperty().bind(artwork.scaleYProperty());
+        }
     }
 
     static void animateStandalone(ButtonBase button) {
@@ -48,6 +76,11 @@ public final class PclButtonSkin extends ButtonSkin {
         super.layoutChildren(x, y, width, height);
         var button = getSkinnable();
         var graphic = button.getGraphic();
+        if (iconHoverDisc != null) {
+            if (!getChildren().contains(iconHoverDisc)) getChildren().addFirst(iconHoverDisc);
+            double size = Math.min(button.getWidth(), button.getHeight());
+            iconHoverDisc.resizeRelocate((button.getWidth() - size) / 2, (button.getHeight() - size) / 2, size, size);
+        }
         if (!icon || graphic == null) return;
         if (graphic.isResizable()) graphic.autosize();
         var bounds = graphic.getLayoutBounds();
@@ -116,6 +149,7 @@ public final class PclButtonSkin extends ButtonSkin {
         private T target;
         private Transition animation;
         private boolean painting;
+        private boolean selected;
 
         private void paint(T value) {
             painting = true;
@@ -133,6 +167,7 @@ public final class PclButtonSkin extends ButtonSkin {
             this.css = (StyleableProperty<T>) property;
             this.blend = blend;
             this.icon = icon;
+            selected = button instanceof FilterPill pill && pill.isSelected();
             target = rendered = property.get();
         }
 
@@ -147,6 +182,9 @@ public final class PclButtonSkin extends ButtonSkin {
             }
             if (animation != null) animation.stop();
             target = next;
+            boolean checked = button instanceof FilterPill pill && pill.isSelected();
+            boolean selectionChanged = checked != selected;
+            selected = checked;
             if (property.isBound() || button.getScene() == null || button.getScene().getWindow() == null
                     || !button.getScene().getWindow().isShowing()) {
                 rendered = next;
@@ -157,7 +195,8 @@ public final class PclButtonSkin extends ButtonSkin {
             paint(start);
             boolean project = button.getStyleClass().contains("resource-project");
             boolean iconText = button.getStyleClass().contains("pcl-icon-text-button");
-            int millis = iconText && button.isArmed() ? 70
+            int millis = button instanceof FilterPill ? (selectionChanged ? 120 : button.isHover() ? 90 : 150)
+                    : iconText && button.isArmed() ? 70
                     : button.isHover() ? (icon || project ? 120 : 100) : (project ? 180 : icon || iconText ? 150 : 200);
             animation = new Transition() {
                 {

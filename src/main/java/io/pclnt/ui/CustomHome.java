@@ -27,8 +27,11 @@ import javafx.scene.image.ImageView;
 import javafx.scene.input.Clipboard;
 import javafx.scene.input.ClipboardContent;
 import javafx.scene.layout.BorderPane;
+import javafx.scene.layout.FlowPane;
+import javafx.scene.layout.StackPane;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
+import javafx.geometry.Insets;
 import org.w3c.dom.Element;
 import org.xml.sax.InputSource;
 
@@ -182,7 +185,9 @@ final class CustomHome {
                 + " xmlns:sys=\"urn:sys\">" + xml + "</home>";
         var root = factory.newDocumentBuilder().parse(new InputSource(new StringReader(wrapped))).getDocumentElement();
         var children = renderChildren(root, origin, 0);
-        launch.setCenter(content(children.toArray(Node[]::new)));
+        var scroll = content(children.toArray(Node[]::new));
+        ((VBox) scroll.getContent()).setSpacing(0);
+        launch.setCenter(scroll);
     }
 
     private List<Node> renderChildren(Element parent, URI origin, int depth) {
@@ -194,6 +199,13 @@ final class CustomHome {
             if (node instanceof Element element) {
                 var view = renderElement(element, origin, depth + 1);
                 if (view != null) {
+                    var margin = insets(element.getAttribute("Margin"));
+                    if (parent.getLocalName().equals("MyCard") && margin.getTop() >= PclCard.HEADER_HEIGHT) {
+                        margin = new Insets(margin.getTop() - PclCard.HEADER_HEIGHT, margin.getRight(),
+                                margin.getBottom(), margin.getLeft());
+                    }
+                    VBox.setMargin(view, margin);
+                    FlowPane.setMargin(view, margin);
                     children.add(view);
                 }
             }
@@ -206,22 +218,47 @@ final class CustomHome {
         String text = first(element.getAttribute("Text"), title, element.getAttribute("Content"));
         return switch (element.getLocalName()) {
             case "MyCard" -> {
-                var body = new VBox(8);
+                var body = new VBox();
+                body.getStyleClass().add("home-preset-body");
                 body.getChildren().addAll(renderChildren(element, origin, depth));
-                if ("true".equalsIgnoreCase(element.getAttribute("CanSwap"))
-                        || element.hasAttribute("IsSwapped")) {
-                    yield PclCard.foldable(title, body, !"true".equalsIgnoreCase(element.getAttribute("IsSwapped")));
-                }
-                yield PclCard.fixed(title, body);
+                String collapsed = first(element.getAttribute("IsSwapped"), element.getAttribute("IsSwaped"));
+                boolean foldable = "true".equalsIgnoreCase(element.getAttribute("CanSwap")) || !collapsed.isBlank();
+                yield foldable ? PclCard.foldable(title, body, !"true".equalsIgnoreCase(collapsed))
+                        : PclCard.fixedBody(title, body);
             }
-            case "TextBlock", "Label", "MyHint" -> {
+            case "MyHint" -> {
                 String value = first(text, element.getTextContent().strip());
-                yield value.isBlank() ? null : label(value, element.getLocalName().equals("MyHint") ? "help-hint" : "card-text");
+                if (value.isBlank()) yield null;
+                var banner = new StackPane(label(value, "home-hint-text"));
+                banner.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+                banner.getStyleClass().add("home-hint");
+                String theme = element.getAttribute("Theme");
+                if (theme.equalsIgnoreCase("Red") || "true".equalsIgnoreCase(element.getAttribute("IsWarn"))) {
+                    banner.getStyleClass().add("home-hint-red");
+                } else if (theme.equalsIgnoreCase("Yellow")) {
+                    banner.getStyleClass().add("home-hint-yellow");
+                }
+                yield banner;
+            }
+            case "TextBlock", "Label" -> {
+                String value = first(text, element.getTextContent().strip());
+                var line = label(value, "card-text");
+                double height = number(element.getAttribute("LineHeight"), 0);
+                if (height > 0) line.setLineSpacing(Math.max(0, height - 16));
+                yield value.isBlank() ? null : line;
             }
             case "MyListItem", "MyButton", "MyTextButton", "MyIconButton", "MyIconTextButton" -> action(element, text);
             case "Image", "MyImage" -> image(element.getAttribute("Source"), origin);
-            case "StackPanel", "Grid", "DockPanel", "WrapPanel", "Border", "ScrollViewer" ->
-                    new VBox(8, renderChildren(element, origin, depth).toArray(Node[]::new));
+            case "StackPanel", "WrapPanel" -> {
+                var nodes = renderChildren(element, origin, depth);
+                if (element.getLocalName().equals("WrapPanel") || "Horizontal".equalsIgnoreCase(element.getAttribute("Orientation"))) {
+                    var row = new FlowPane();
+                    row.getChildren().setAll(nodes);
+                    yield row;
+                }
+                yield new VBox(0, nodes.toArray(Node[]::new));
+            }
+            case "Grid", "DockPanel", "Border", "ScrollViewer" -> new VBox(0, renderChildren(element, origin, depth).toArray(Node[]::new));
             default -> null;
         };
     }
@@ -254,10 +291,40 @@ final class CustomHome {
             return text.isBlank() ? null : label(text, "card-text");
         }
         var button = new Button(text);
-        button.getStyleClass().add("outline-button");
+        button.getStyleClass().addAll("outline-button", "home-preset-button");
+        if ("Highlight".equalsIgnoreCase(element.getAttribute("ColorType"))) button.getStyleClass().add("accent-button");
+        double minWidth = number(element.getAttribute("MinWidth"), 0);
+        if (minWidth > 0) button.setMinWidth(minWidth);
+        double height = number(element.getAttribute("Height"), 0);
+        if (height > 0) {
+            button.setMinHeight(height);
+            button.setPrefHeight(height);
+        }
+        var padding = element.getAttribute("Padding");
+        if (!padding.isBlank()) button.setPadding(insets(padding));
         UiMotion.installPress(button);
         button.setOnAction(event -> action.run());
         return button;
+    }
+
+    private static Insets insets(String raw) {
+        var values = raw.strip().split("[,\\s]+");
+        double left = number(values[0], 0);
+        return switch (values.length) {
+            case 1 -> new Insets(left);
+            case 2 -> new Insets(number(values[1], 0), left, number(values[1], 0), left);
+            case 4 -> new Insets(number(values[1], 0), number(values[2], 0), number(values[3], 0), left);
+            default -> Insets.EMPTY;
+        };
+    }
+
+    private static double number(String raw, double fallback) {
+        try {
+            double value = Double.parseDouble(raw);
+            return Double.isFinite(value) && Math.abs(value) <= 4096 ? value : fallback;
+        } catch (NumberFormatException ignored) {
+            return fallback;
+        }
     }
 
     private Node image(String source, URI origin) {

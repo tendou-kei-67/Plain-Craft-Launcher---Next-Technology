@@ -253,8 +253,8 @@ public final class LauncherController {
         PclArtwork.setIcon(toolsTab, "toolbox", 15.5);
         PclArtwork.setIcon(settingsTab, "settings", 17.6);
         PclArtwork.setIcon(moreTab, "more", 14.9);
-        PclArtwork.setIcon(minimizeButton, "minimize", 13);
-        PclArtwork.setIcon(closeButton, "close", 14.4);
+        PclArtwork.setIcon(minimizeButton, "lucide/minus", 18, 18);
+        PclArtwork.setIcon(closeButton, "lucide/x", 18, 18);
         minimizeButton.setTextFill(javafx.scene.paint.Color.WHITE);
         closeButton.setTextFill(javafx.scene.paint.Color.WHITE);
         UiMotion.installIconPress(minimizeButton);
@@ -274,14 +274,44 @@ public final class LauncherController {
         stage.addEventFilter(javafx.stage.WindowEvent.WINDOW_CLOSE_REQUEST, event -> cancelPendingLaunch());
         customHome = new CustomHome(appearanceOptions, launchPane, links);
         var root = (StackPane) stage.getScene().getRoot();
-        var taskSlot = new StackPane();
-        taskSlot.setPickOnBounds(false);
-        var floating = tasks.floating(taskSlot, this::showTasks, taskPageOpen);
-        darkTheme.addListener((ignored, old, dark) -> floating.pseudoClassStateChanged(ThemeMode.DARK, dark));
-        floating.pseudoClassStateChanged(ThemeMode.DARK, darkTheme.get());
+        var floating = tasks.floating(this::showTasks, taskPageOpen);
+        var canReturnToTop = new javafx.beans.property.SimpleBooleanProperty();
+        var activeScroll = new javafx.beans.property.SimpleObjectProperty<SpringScrollPane>();
+        var returnToTop = new FloatingDiscButton("returnToTopFloat", "返回顶部", "pcl2.FormMain.BtnExtraBack",
+                canReturnToTop, () -> {
+                    var pane = activeScroll.get();
+                    if (pane != null) pane.scrollHome();
+                });
+        var clearScroll = new javafx.beans.value.ChangeListener<javafx.scene.Scene>() {
+            @Override public void changed(javafx.beans.value.ObservableValue<? extends javafx.scene.Scene> observable,
+                                          javafx.scene.Scene old, javafx.scene.Scene scene) {
+                if (scene != null) return;
+                observable.removeListener(this);
+                activeScroll.set(null);
+                canReturnToTop.set(false);
+            }
+        };
+        Runnable updateReturnToTop = () -> {
+            var pane = activeScroll.get();
+            canReturnToTop.set(pane != null
+                    && pane.verticalOffset() > frame.getHeight() + (canReturnToTop.get() ? 0 : 700));
+        };
+        frame.heightProperty().addListener(ignored -> updateReturnToTop.run());
+        frame.addEventHandler(SpringScrollPane.POSITION_CHANGED, event -> {
+            if (!(event.getTarget() instanceof SpringScrollPane pane)
+                    || pane.getViewportBounds().getWidth() < 320
+                    || !pane.getStyleClass().contains("section-scroll")) return;
+            if (activeScroll.get() != pane) {
+                var previous = activeScroll.get();
+                if (previous != null) previous.sceneProperty().removeListener(clearScroll);
+                activeScroll.set(pane);
+                pane.sceneProperty().addListener(clearScroll);
+            }
+            updateReturnToTop.run();
+        });
         var gameClose = new FloatingDiscButton("closeMinecraftFloat", "关闭 Minecraft",
                 "pcl2.FormMain.BtnExtraShutdown", gameProcessActive, this::closeMinecraft);
-        var floatingColumn = new VBox(taskSlot, gameClose, music.floatingButton());
+        var floatingColumn = new VBox(returnToTop, floating, gameClose, music.floatingButton());
         floatingColumn.setAlignment(Pos.BOTTOM_RIGHT);
         floatingColumn.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
         floatingColumn.setPickOnBounds(false);
@@ -304,7 +334,8 @@ public final class LauncherController {
         window = new WindowChrome(stage, frame, titleBar);
         stage.setResizable(!appearanceOptions.lockWindowSize.get());
         appearanceOptions.lockWindowSize.addListener((observable, old, locked) -> stage.setResizable(!locked));
-        window.open();
+        accounts.refreshStartupAvatar(new io.pclnt.minecraft.OfficialSkin(minecraftClient));
+        window.open(accounts::startupComplete);
         music.refresh(false);
         if (appearanceOptions.startupLogo.get()) {
             var splash = new ImageView(stage.getIcons().getLast());

@@ -46,13 +46,24 @@ public final class OfficialSkin {
         if (!uuid.matches("[0-9a-fA-F]{32}") || !validName(name) || !name.equalsIgnoreCase(player)) {
             throw new IOException("Mojang 返回的玩家资料无效");
         }
-        var session = json(fetch(URI.create("https://sessionserver.mojang.com/session/minecraft/profile/" + uuid),
+        byte[] png = downloadByUuid(uuid);
+        if (png == null) throw new IOException("该玩家没有设置可下载的自定义皮肤");
+        return new Download(name, png);
+    }
+
+    /** Returns the official skin PNG, or null when the profile uses a default skin. */
+    public byte[] downloadByUuid(String uuid) throws IOException, InterruptedException {
+        String id = uuid.replace("-", "");
+        if (!id.matches("[0-9a-fA-F]{32}")) throw new IOException("无效的正版玩家 UUID");
+        var session = json(fetch(URI.create("https://sessionserver.mojang.com/session/minecraft/profile/" + id),
                 MAX_PROFILE, "查询皮肤"));
-        if (!uuid.equalsIgnoreCase(string(session, "id"))) throw new IOException("Mojang 返回了不匹配的玩家资料");
-        URI address = textureAddress(skin(session));
+        if (!id.equalsIgnoreCase(string(session, "id"))) throw new IOException("Mojang 返回了不匹配的玩家资料");
+        String skin = skin(session);
+        if (skin.isBlank()) return null;
+        URI address = textureAddress(skin);
         byte[] png = fetch(address, MAX_PNG, "下载皮肤");
         verifySkin(png);
-        return new Download(name, png);
+        return png;
     }
 
     private static String skin(JsonObject session) throws IOException {
@@ -72,7 +83,7 @@ public final class OfficialSkin {
                 }
             }
         }
-        throw new IOException("该玩家没有设置可下载的自定义皮肤");
+        return "";
     }
 
     private byte[] fetch(URI address, int maxLength, String action) throws IOException, InterruptedException {

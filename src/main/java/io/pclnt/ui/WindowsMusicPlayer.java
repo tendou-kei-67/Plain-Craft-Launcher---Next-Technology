@@ -8,7 +8,6 @@ import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Base64;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.function.Consumer;
 import javafx.application.Platform;
@@ -74,29 +73,45 @@ final class WindowsMusicPlayer implements AutoCloseable {
     private void run() {
         Process process = null;
         Thread writer = null;
+        Path script = null;
         try (var resource = WindowsMusicPlayer.class.getResourceAsStream("windows-background-music.ps1")) {
             if (resource == null) throw new IOException("缺少 Windows 音乐播放器资源");
-            String script = new String(resource.readAllBytes(), StandardCharsets.UTF_8);
-            String encoded = Base64.getEncoder().encodeToString(script.getBytes(StandardCharsets.UTF_16LE));
             Files.createDirectories(temporary);
+            script = Files.createTempFile(temporary, "pcl-nt-music-", ".ps1").toAbsolutePath();
+            Files.write(script, resource.readAllBytes());
             var builder = new ProcessBuilder(executable().toString(), "-NoProfile", "-NonInteractive", "-WindowStyle",
-                    "Hidden", "-EncodedCommand", encoded).redirectErrorStream(true);
+                    "Hidden", "-File", script.toString()).redirectErrorStream(true);
             builder.environment().put("TEMP", temporary.toString());
             builder.environment().put("TMP", temporary.toString());
             if (closed) return;
             process = builder.start();
             Process child = process;
             writer = Thread.startVirtualThread(() -> write(child));
+            String diagnostic = null;
             try (var input = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
                 for (String line; (line = input.readLine()) != null;) {
                     if (line.equals("ready") || line.startsWith("event ") || line.startsWith("state ")) notifyEvent(line);
+                    else if (diagnostic == null && !line.isBlank() && !line.startsWith("#< CLIXML")) diagnostic = line;
                 }
             }
+            if (!closed) {
+                System.getLogger(WindowsMusicPlayer.class.getName()).log(System.Logger.Level.WARNING,
+                        "Windows background music bridge exited" + (diagnostic == null ? "" : ": " + diagnostic));
+            }
         } catch (IOException | RuntimeException failed) {
-            System.getLogger(WindowsMusicPlayer.class.getName()).log(System.Logger.Level.DEBUG, "Windows music bridge ended", failed);
+            if (!closed) System.getLogger(WindowsMusicPlayer.class.getName())
+                    .log(System.Logger.Level.WARNING, "Could not start the Windows background music bridge", failed);
         } finally {
             if (writer != null) writer.interrupt();
             if (process != null && process.isAlive()) process.destroyForcibly();
+            if (script != null) {
+                try {
+                    Files.deleteIfExists(script);
+                } catch (IOException failed) {
+                    System.getLogger(WindowsMusicPlayer.class.getName())
+                            .log(System.Logger.Level.DEBUG, "Could not delete the temporary Windows music script", failed);
+                }
+            }
             notifyEvent("unavailable");
         }
     }

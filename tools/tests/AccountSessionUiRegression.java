@@ -96,6 +96,29 @@ public final class AccountSessionUiRegression {
     }
     static void switchProfiles() {
         check(transition.current().getOpacity() == 1, "Profile transition did not settle");
+        assertIdentityCentered();
+        stage.setWidth(580);
+        stage.setHeight(720);
+        later(320, () -> {
+            assertIdentityCentered();
+            stage.setWidth(408);
+            stage.setHeight(430);
+            later(320, () -> {
+                assertIdentityCentered();
+                verifyProfileSwitches();
+            });
+        });
+    }
+    private static void assertIdentityCentered() {
+        var area = host.lookup("#profileIdentityArea");
+        var identity = host.lookup("#profileIdentity");
+        var controls = host.lookup("#profileIdentityControls");
+        var bounds = identity.localToParent(identity.getLayoutBounds());
+        check(Math.abs(bounds.getCenterX() - area.getLayoutBounds().getCenterX()) < 1.5, "Profile not centered horizontally");
+        check(Math.abs(bounds.getCenterY() - area.getLayoutBounds().getCenterY()) < 1.5, "Profile not centered vertically");
+        check(controls.getBoundsInParent().getMinY() >= bounds.getMaxY(), "Profile buttons overlap the identity");
+    }
+    private static void verifyProfileSwitches() {
         restartPane();
         check(accounts.selected().name().equals("Renamed") && accounts.canLaunch(accounts.selected()), "Second restart lost name or session");
         action("选择档案").fire();

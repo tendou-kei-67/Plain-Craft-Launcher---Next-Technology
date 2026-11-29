@@ -77,7 +77,7 @@
                     <StackPane.margin><Insets right="12"/></StackPane.margin>
                     <Button fx:id="notificationButton" accessibleText="通知中心" styleClass="window-button"/>
                     <Button fx:id="minimizeButton" accessibleText="最小化" styleClass="window-button" onAction="#minimize"/>
-                    <Button fx:id="closeButton" accessibleText="关闭" styleClass="window-button, close-button" onAction="#close"/>
+                    <Button fx:id="closeButton" accessibleText="关闭" styleClass="window-button" onAction="#close"/>
                 </HBox>
             </StackPane>
         </top>

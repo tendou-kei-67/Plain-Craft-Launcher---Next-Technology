@@ -6,7 +6,6 @@ import java.util.List;
 import java.util.Locale;
 import javafx.animation.Animation;
 import javafx.animation.KeyFrame;
-import javafx.animation.ParallelTransition;
 import javafx.animation.Timeline;
 import javafx.beans.property.SimpleBooleanProperty;
 import javafx.concurrent.Task;
@@ -43,6 +42,7 @@ final class TaskMonitor {
     private final SimpleBooleanProperty busy = new SimpleBooleanProperty();
     private final javafx.beans.property.DoubleProperty floatingProgress = new javafx.beans.property.SimpleDoubleProperty();
     private Timeline floatingMotion;
+    private FloatingDiscButton floatingButton;
     private final Timeline sampler;
     private final BorderPane view;
     private long sampledAt;
@@ -70,72 +70,16 @@ final class TaskMonitor {
 
     Node view() { return view; }
 
-    Button floating(StackPane surface, Runnable open, SimpleBooleanProperty onTaskPage) {
-        var button = iconButton("任务管理", "pcl2.FormMain.BtnExtraDownload", 16, open);
-        button.getStyleClass().add("task-float");
-        var fill = new javafx.scene.shape.Rectangle(40, 40, javafx.scene.paint.Color.rgb(255, 255, 255, .184));
-        fill.yProperty().bind(floatingProgress.negate().multiply(40).add(40));
-        fill.heightProperty().bind(floatingProgress.multiply(40));
-        var graphic = new javafx.scene.layout.Pane(fill);
-        graphic.setMinSize(40, 40);
-        graphic.setMaxSize(40, 40);
-        graphic.setClip(new javafx.scene.shape.Circle(20, 20, 20));
-        var face = new StackPane(graphic, button.getGraphic());
-        face.setMouseTransparent(true);
-        button.setGraphic(face);
-        button.backgroundProperty().addListener((observable, old, next) -> {
-            if (next != null) face.setBackground(next);
-        });
-        face.scaleYProperty().bind(face.scaleXProperty());
-        var press = new javafx.beans.property.SimpleObjectProperty<Timeline>();
-        button.armedProperty().addListener((observable, old, armed) -> {
-            if (press.get() != null) press.get().stop();
-            var motion = UiMotion.track(face.scaleXProperty(), armed ? .85 : 1, 0,
-                    armed ? 120 : button.isHover() ? 300 : 500, armed ? UiMotion.OUT_MIDDLE : UiMotion.BACK_WEAK);
-            press.set(motion);
-            motion.play();
-        });
-        button.setVisible(false);
-        button.setManaged(false);
-        button.setScaleX(0);
-        button.setScaleY(0);
-        StackPane.setAlignment(button, Pos.BOTTOM_RIGHT);
-        surface.getChildren().add(button);
+    FloatingDiscButton floating(Runnable open, SimpleBooleanProperty onTaskPage) {
         var tasksVisible = options.visible(AppearanceOptions.TOOLS_TASKS);
-        Runnable update = new Runnable() {
-            private ParallelTransition motion;
-            private boolean shown;
-
-            @Override public void run() {
-                int mode = options.taskFloatMode.get();
-                boolean show = tasksVisible.get() && !onTaskPage.get() && (mode == 1 || mode == 0 && busy.get());
-                if (shown == show) return;
-                shown = show;
-                if (motion != null) motion.stop();
-                if (show) {
-                    button.setManaged(true);
-                    button.setVisible(true);
-                }
-                button.setMouseTransparent(!show);
-                var ease = show ? UiMotion.BACK_WEAK : UiMotion.IN_WEAK;
-                int delay = show ? 60 : 0;
-                int time = show ? 500 : 100;
-                motion = new ParallelTransition(
-                        UiMotion.track(button.scaleXProperty(), show ? 1 : 0, delay, time, ease),
-                        UiMotion.track(button.scaleYProperty(), show ? 1 : 0, delay, time, ease));
-                if (!show) motion.setOnFinished(event -> {
-                    button.setVisible(false);
-                    button.setManaged(false);
-                });
-                motion.play();
-            }
-        };
-        busy.addListener(ignored -> update.run());
-        options.taskFloatMode.addListener(ignored -> update.run());
-        onTaskPage.addListener(ignored -> update.run());
-        tasksVisible.addListener(ignored -> update.run());
-        update.run();
-        return button;
+        var show = javafx.beans.binding.Bindings.createBooleanBinding(() -> {
+            int mode = options.taskFloatMode.get();
+            return tasksVisible.get() && !onTaskPage.get() && (mode == 1 || mode == 0 && busy.get());
+        }, tasksVisible, onTaskPage, options.taskFloatMode, busy);
+        floatingButton = new FloatingDiscButton("taskManagerFloat", "任务管理", "pcl2.FormMain.BtnExtraDownload", show, open);
+        floatingButton.updateIcon("pcl2.FormMain.BtnExtraDownload", 17.6, "任务管理");
+        floatingButton.showProgress(floatingProgress);
+        return floatingButton;
     }
 
     void start(String title, String file, Task<?> task, boolean singleTransfer, boolean canCancel) {
@@ -162,6 +106,7 @@ final class TaskMonitor {
         }
         job.thread = Thread.startVirtualThread(() -> TaskIo.run(job.io, task));
         refresh();
+        if (floatingButton != null) floatingButton.ripple();
         return job::requestCancel;
     }
 

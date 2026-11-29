@@ -326,9 +326,11 @@ final class SettingsPage {
                 preLaunchField(settings.preLaunchCommand, settings.preLaunchWait),
                 field("内存管理", collector), useJavaExe, check("锁定内存分配（-Xms = -Xmx）", settings.launchLockMemory),
                 label("版本独立设置中还有更多高级选项可供调整。", "help-hint")), false);
-        var version = button("版本独立设置", openVersionSettings);
+        var version = new FloatingPillButton("版本独立设置", "lucide/arrow-right", 14.4, openVersionSettings);
         version.setDisable(instance.get() == null);
-        return content(arguments, memory, advanced, version);
+        var switchRow = new HBox(version);
+        switchRow.setAlignment(Pos.CENTER);
+        return content(arguments, memory, advanced, switchRow);
     }
 
     private static String gb(double value) {

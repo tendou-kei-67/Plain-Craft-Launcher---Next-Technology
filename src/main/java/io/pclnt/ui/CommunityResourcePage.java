@@ -74,6 +74,7 @@ final class CommunityResourcePage {
         final ResourceFileVersions versions;
         final java.util.Set<String> expanded = new java.util.HashSet<>();
         String choice;
+        String loaderChoice = "";
 
         FileView(Kind kind, ResourceFileVersions versions) {
             this.kind = kind;
@@ -373,7 +374,7 @@ final class CommunityResourcePage {
         UiMotion.installPress(alternate);
         alternate.setVisible(false);
         alternate.managedProperty().bind(alternate.visibleProperty());
-        var versionFilters = new javafx.scene.layout.FlowPane(8, 6);
+        var versionFilters = new VBox(5);
         versionFilters.getStyleClass().add("resource-version-filters");
         var filterCard = PclCard.fixedBody("", versionFilters);
         filterCard.setAccessibleText("筛选游戏版本");
@@ -439,7 +440,7 @@ final class CommunityResourcePage {
     }
 
     private void displayFileView(Project project, FileView selected, FileView other, javafx.scene.control.Button alternate,
-                                 javafx.scene.layout.FlowPane filters, VBox files, Consumer<Project> openDependency) {
+                                 VBox filters, VBox files, Consumer<Project> openDependency) {
         alternate.setVisible(other != null);
         if (other != null) {
             alternate.setText(selected.kind == Kind.MOD
@@ -447,27 +448,37 @@ final class CommunityResourcePage {
                     : "以下是该项目的数据包版本。点击这里查看其 Mod 版本。");
             alternate.setOnAction(event -> displayFileView(project, other, selected, alternate, filters, files, openDependency));
         }
-        Consumer<String> showFiles = choice -> {
-            selected.choice = choice;
-            renderFiles(project, selected.kind, files, selected.versions.cards(choice), selected.expanded, openDependency);
-        };
+        Runnable showFiles = () -> renderFiles(project, selected.kind, files,
+                selected.versions.cards(selected.choice, selected.loaderChoice), selected.expanded, openDependency);
         filters.getChildren().clear();
         if (!selected.versions.choices().isEmpty()) {
-            var group = new javafx.scene.control.ToggleGroup();
-            filters.getChildren().add(versionFilter("全部", selected.choice.isEmpty(), group, () -> showFiles.accept("")));
-            for (var version : selected.versions.choices()) {
-                filters.getChildren().add(versionFilter(version, version.equals(selected.choice), group, () -> showFiles.accept(version)));
-            }
+            filters.getChildren().add(filterRow("游戏版本", selected.versions.choices(), selected.choice,
+                    java.util.function.Function.identity(), value -> { selected.choice = value; showFiles.run(); }));
         }
-        showFiles.accept(selected.choice);
+        var loaders = selected.versions.loaderChoices();
+        if (!loaders.isEmpty()) {
+            filters.getChildren().add(filterRow("Mod 加载器", loaders, selected.loaderChoice,
+                    ResourceFileVersions::loaderName, value -> { selected.loaderChoice = value; showFiles.run(); }));
+        }
+        showFiles.run();
     }
 
-    private static javafx.scene.control.RadioButton versionFilter(String name, boolean selected,
+    private static javafx.scene.layout.FlowPane filterRow(String label, List<String> values, String selected,
+                                                         java.util.function.Function<String, String> title, Consumer<String> change) {
+        var row = new javafx.scene.layout.FlowPane(4, 3);
+        row.setAccessibleText(label);
+        var group = new ToggleGroup();
+        row.getChildren().add(versionFilter("全部", selected.isEmpty(), group, () -> change.accept("")));
+        for (String value : values) {
+            row.getChildren().add(versionFilter(title.apply(value), selected.equals(value), group, () -> change.accept(value)));
+        }
+        return row;
+    }
+
+    private static FilterPill versionFilter(String name, boolean selected,
                                                                      javafx.scene.control.ToggleGroup group, Runnable open) {
-        var choice = new javafx.scene.control.RadioButton(name);
-        choice.setToggleGroup(group);
+        var choice = new FilterPill(name, group);
         choice.setSelected(selected);
-        AppearanceControlMotion.install(choice);
         choice.setOnAction(event -> open.run());
         return choice;
     }

@@ -179,16 +179,8 @@ final class InstanceModsPage {
         var filterBox = new FlowPane(4, 3);
         filterBox.getStyleClass().add("instance-resource-filters");
         for (var filter : Filter.values()) {
-            var option = new ToggleButton(filter.text) {
-                @Override public void fire() {
-                    if (!isSelected()) super.fire();
-                }
-            };
+            var option = new FilterPill(filter.text, filters);
             option.setUserData(filter);
-            option.setToggleGroup(filters);
-            option.setAccessibleRole(AccessibleRole.RADIO_BUTTON);
-            option.getStyleClass().add("instance-resource-filter");
-            PclButtonSkin.animateStandalone(option);
             filterButtons.put(filter, option);
             filterBox.getChildren().add(option);
         }

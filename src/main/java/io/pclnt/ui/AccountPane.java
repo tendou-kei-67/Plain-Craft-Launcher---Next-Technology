@@ -44,6 +44,7 @@ import static io.pclnt.ui.LauncherController.label;
 import static io.pclnt.ui.VanillaDownloadPage.button;
 
 final class AccountPane {
+    private static final System.Logger LOG = System.getLogger(AccountPane.class.getName());
     private enum UuidMode {
         STANDARD("行业规范"), LEGACY("旧版"), CUSTOM("自定义");
 
@@ -70,6 +71,10 @@ final class AccountPane {
     private final MicrosoftTokenCache microsoftTokens;
     private final YggdrasilTokenCache thirdPartyTokens;
     private final javafx.beans.property.SimpleBooleanProperty microsoftAppearanceBusy = new javafx.beans.property.SimpleBooleanProperty();
+    private final Map<UUID, Image> microsoftHeads = new HashMap<>();
+    private Runnable startupAvatarRetry;
+    private boolean startupComplete;
+    private long avatarRevision;
 
     AccountPane(ViewTransition transition, PlayerProfiles profiles, AppearanceOptions options,
                 Notifications notifications, Runnable selectionChanged,
@@ -196,6 +201,68 @@ final class AccountPane {
                 : selected.microsoft() ? microsoftProfile(selected)
                 : selected.thirdParty() ? thirdPartyProfile(selected) : profileView(selected));
         selectionChanged.run();
+    }
+
+    void refreshStartupAvatar(io.pclnt.minecraft.OfficialSkin skins) {
+        var profile = selected();
+        if (profile == null || !profile.microsoft()) return;
+        var current = transition.current();
+        if (current != null && current.lookup("#profileIdentityAvatar") instanceof Canvas) {
+            refreshStartupAvatar(skins, profile, avatarRevision, false);
+        }
+    }
+
+    void startupComplete() {
+        startupComplete = true;
+        var retry = startupAvatarRetry;
+        startupAvatarRetry = null;
+        if (retry != null) retry.run();
+    }
+
+    private void refreshStartupAvatar(io.pclnt.minecraft.OfficialSkin skins, PlayerProfile profile, long revision,
+                                      boolean retry) {
+        if (!profile.equals(selected()) || avatarRevision != revision) return;
+        String warning = retry ? "启动后重试刷新微软头像失败" : "启动时刷新微软头像失败，将在启动完成后重试";
+        var task = new Task<Image>() {
+            @Override protected Image call() throws IOException, InterruptedException {
+                try {
+                    var png = skins.downloadByUuid(profile.uuid());
+                    var image = png == null ? new Image(texture(profile).toExternalForm())
+                            : new Image(new ByteArrayInputStream(png));
+                    if (image.isError()) throw new IOException("返回的皮肤图片无法读取");
+                    return image;
+                } catch (IOException | RuntimeException failure) {
+                    LOG.log(System.Logger.Level.WARNING, warning, failure);
+                    try {
+                        Files.createDirectories(options.directory);
+                        Files.writeString(options.directory.resolve("launcher.log"),
+                                java.time.Instant.now() + " WARNING " + warning + "："
+                                        + VanillaDownloadPage.message(failure).replaceAll("\\R", " ") + System.lineSeparator(),
+                                java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
+                    } catch (IOException logFailure) {
+                        LOG.log(System.Logger.Level.WARNING, "无法写入启动器日志", logFailure);
+                    }
+                    throw failure;
+                }
+            }
+        };
+        task.setOnSucceeded(event -> {
+            if (revision != avatarRevision || !profile.equals(selected())) return;
+            var image = task.getValue();
+            microsoftHeads.put(profile.id(), image);
+            var current = transition.current();
+            if (current != null && current.lookup("#profileIdentityAvatar") instanceof Canvas visibleHead) {
+                drawAvatar(visibleHead, image);
+            }
+        });
+        task.setOnFailed(event -> {
+            if (task.getException() instanceof InterruptedException) return;
+            if (retry || revision != avatarRevision || !profile.equals(selected())) return;
+            Runnable next = () -> refreshStartupAvatar(skins, profile, revision, true);
+            if (startupComplete) next.run();
+            else startupAvatarRetry = next;
+        });
+        Thread.startVirtualThread(task);
     }
 
     private Node profileList() {
@@ -427,6 +494,8 @@ final class AccountPane {
     private Node microsoftProfile(PlayerProfile profile) {
         var edit = URI.create("https://www.minecraft.net/msaprofile/mygames/editprofile");
         var head = avatar(profile, 64);
+        var lastHead = microsoftHeads.get(profile.id());
+        if (lastHead != null) drawAvatar(head, lastHead);
         var appearance = new javafx.beans.property.SimpleObjectProperty<MicrosoftLogin.Appearance>();
         var working = microsoftAppearanceBusy;
         var upload = item("更改皮肤", () -> {});
@@ -489,7 +558,7 @@ final class AccountPane {
             var signIn = button("登录", () -> transition.show(microsoftForm(profile)));
             signIn.disableProperty().bind(working);
             VBox.setMargin(signIn, new Insets(8, 0, 0, 0));
-            content.root().getChildren().add(signIn);
+            content.controls().getChildren().add(signIn);
         }
         if (loggedIn && currentSession.hasAccessToken()) reload.run();
         return profilePage(content, skin, info);
@@ -532,6 +601,8 @@ final class AccountPane {
             return;
         }
         drawAvatar(head, image);
+        avatarRevision++;
+        microsoftHeads.put(profile.id(), image);
         appearance.set(result);
     }
 
@@ -582,7 +653,7 @@ final class AccountPane {
             var actions = new HBox(signIn);
             actions.setAlignment(Pos.CENTER);
             VBox.setMargin(actions, new Insets(8, 0, 0, 0));
-            content.root().getChildren().add(actions);
+            content.controls().getChildren().add(actions);
         }
         reload.run();
         return profilePage(content, skin, info);
@@ -774,48 +845,63 @@ final class AccountPane {
         return profilePage(content, skin, info);
     }
 
-    private record ProfileBody(VBox root, HBox actions) {
+    private record ProfileBody(VBox identity, VBox controls, HBox actions) {
     }
 
     private ProfileBody profileBodyParts(Canvas avatar, String name, String type, ContextMenu skin, ContextMenu info) {
-        var skinButton = menuButton("皮肤与披风", "lucide/shirt", 16.2, skin);
-        var infoButton = menuButton("修改信息", "lucide/pencil", 16.5, info);
-        var select = profileAction("选择档案", "lucide/arrow-right-left", 17.25,
+        var skinButton = menuButton("皮肤与披风", "ce-profile-skin", 14 * 1.08, skin);
+        var infoButton = menuButton("修改信息", "ce-profile-edit", 14 * 1.1, info);
+        var select = profileAction("选择档案", "ce-profile-select", 14 * 1.15,
                 () -> change(() -> profiles.select(null)));
         var actions = new HBox(9, skinButton, infoButton, select);
         actions.setAlignment(Pos.CENTER);
         actions.setMaxWidth(Region.USE_PREF_SIZE);
         actions.getStyleClass().add("profile-actions");
+        CardHover.installOutline(actions);
         HBox.setMargin(skinButton, new Insets(0.5, 0, 0, 0));
         var nameLabel = label(name, "profile-name");
         nameLabel.setWrapText(false);
         nameLabel.setTextOverrun(javafx.scene.control.OverrunStyle.ELLIPSIS);
         nameLabel.setMaxWidth(232);
+        nameLabel.setId("profileIdentityName");
         var typeLabel = label(type, "help-row-description");
         typeLabel.setWrapText(false);
         typeLabel.setTextOverrun(javafx.scene.control.OverrunStyle.ELLIPSIS);
         typeLabel.setMaxWidth(232);
         avatar.setEffect(new javafx.scene.effect.DropShadow(10, javafx.scene.paint.Color.rgb(29, 89, 165, .2)));
-        var body = new VBox(avatar, nameLabel, typeLabel, actions);
+        avatar.setId("profileIdentityAvatar");
+        var body = new VBox(avatar, nameLabel, typeLabel);
         body.setAlignment(Pos.TOP_CENTER);
         body.setFillWidth(false);
         body.setMaxWidth(Region.USE_PREF_SIZE);
-        // Mirror PageLoginProfileSkin.xaml: 10px under the skin, 4px between name and type, then the
-        // 5px type margin plus the card's 8px top margin.
+        body.setId("profileIdentity");
         VBox.setMargin(avatar, new Insets(0, 0, 10, 0));
         VBox.setMargin(nameLabel, new Insets(0, 8, 0, 8));
-        VBox.setMargin(typeLabel, new Insets(4, 8, 5, 8));
-        VBox.setMargin(actions, new Insets(8, 0, 0, 0));
-        return new ProfileBody(body, actions);
+        VBox.setMargin(typeLabel, new Insets(4, 8, 0, 8));
+        var controls = new VBox(actions);
+        controls.setAlignment(Pos.TOP_CENTER);
+        controls.setId("profileIdentityControls");
+        return new ProfileBody(body, controls, actions);
     }
 
     private Node profilePage(ProfileBody content, ContextMenu skin, ContextMenu info) {
-        var group = new VBox(spacer(80), content.root());
-        group.setAlignment(Pos.TOP_CENTER);
-        group.setFillWidth(false);
-        group.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
-        var page = new StackPane(group);
-        page.setAlignment(Pos.TOP_CENTER);
+        var page = new StackPane(content.identity(), content.controls()) {
+            @Override protected void layoutChildren() {
+                var identity = content.identity();
+                var controls = content.controls();
+                double width = getWidth(), height = getHeight();
+                double identityWidth = Math.min(width, identity.prefWidth(-1));
+                double identityHeight = identity.prefHeight(identityWidth);
+                double controlsWidth = Math.min(width, controls.prefWidth(-1));
+                double controlsHeight = controls.prefHeight(controlsWidth);
+                double gap = 13;
+                double y = Math.clamp((height - identityHeight) / 2, 0,
+                        Math.max(0, height - identityHeight - controlsHeight - gap));
+                identity.resizeRelocate((width - identityWidth) / 2, y, identityWidth, identityHeight);
+                controls.resizeRelocate((width - controlsWidth) / 2, y + identityHeight + gap, controlsWidth, controlsHeight);
+            }
+        };
+        page.setId("profileIdentityArea");
         page.setPickOnBounds(true);
         page.hoverProperty().addListener((observable, old, hovered) -> fadeActions(page, content.actions(), skin, info));
         content.actions().focusWithinProperty()
@@ -823,6 +909,7 @@ final class AccountPane {
         skin.setOnHidden(event -> fadeActions(page, content.actions(), skin, info));
         info.setOnHidden(event -> fadeActions(page, content.actions(), skin, info));
         content.actions().setOpacity(0);
+        content.actions().setMouseTransparent(true);
         return page;
     }
 
@@ -833,6 +920,7 @@ final class AccountPane {
             actionFade.stop();
         }
         double end = hoverArea.isHover() || actions.isFocusWithin() || skin.isShowing() || info.isShowing() ? 1 : 0;
+        actions.setMouseTransparent(end == 0);
         actionFade = UiMotion.track(actions.opacityProperty(), end, 0, 120, javafx.animation.Interpolator.LINEAR);
         actionFade.play();
     }

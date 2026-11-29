@@ -577,9 +577,8 @@ final class InstanceSettingsPage {
                 SettingsPage.check("关闭模组更新功能", launch.disableModUpdate()),
                 SettingsPage.check("忽略 Java 兼容性警告", launch.ignoreJavaCompatibility()),
                 SettingsPage.check("使用调试 Log4j 配置", launch.debugLogging()));
-        var global = button("打开全局启动设置", () -> { if (extraResources != null) extraResources.globalSettings().run(); });
-        global.getStyleClass().add("pcl-icon-text-button");
-        PclArtwork.setIcon(global, "lucide/arrow-right", 14);
+        var global = new FloatingPillButton("打开全局启动设置", "lucide/arrow-right", 14.4,
+                () -> { if (extraResources != null) extraResources.globalSettings().run(); });
         var more = new HBox(global);
         more.setAlignment(Pos.CENTER);
         return content(isolatedHint, PclCard.fixed("启动选项", SettingsPage.field("实例隔离", isolationChoice()),

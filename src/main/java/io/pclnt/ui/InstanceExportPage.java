@@ -105,10 +105,8 @@ final class InstanceExportPage {
     }
 
     Node view() {
-        var start = button("开始导出", this::start);
+        var start = new FloatingPillButton("开始导出", "lucide/package", 17, this::start);
         start.setId("instanceExportStart");
-        start.getStyleClass().add("instance-export-start");
-        PclArtwork.setIcon(start, "lucide/package", 20);
         start.setDisable(true);
         var mainField = field("整合包名称", name);
         var versionField = field("整合包版本", version);
@@ -143,7 +141,7 @@ final class InstanceExportPage {
         var surface = new StackPane(scroll, start);
         surface.setFocusTraversable(true);
         StackPane.setAlignment(start, Pos.BOTTOM_CENTER);
-        StackPane.setMargin(start, new Insets(0, 0, 19, 0));
+        StackPane.setMargin(start, new Insets(0, 0, 20, 0));
         scan(banner, notice, start);
         return surface;
     }

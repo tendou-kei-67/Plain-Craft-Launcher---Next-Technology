@@ -197,9 +197,9 @@ final class VanillaDownloadPage {
         var status = label("", "card-text");
         var progress = new ProgressBar(0);
         progress.setMaxWidth(Double.MAX_VALUE);
-        var install = button(change == null ? "开始下载" : change.reset() ? "开始重置" : "开始修改", () -> {});
-        install.getStyleClass().add("accent-button");
-        PclArtwork.setIcon(install, "download", 15);
+        // The SVG paints 20 of its 24 viewBox units. Match the 18 px glyph in the PCL-CE reference.
+        var install = new FloatingPillButton(change == null ? "开始下载" : change.reset() ? "开始重置" : "开始修改",
+                "lucide/download", 18.0 * 24 / 20, () -> {});
         var back = TaskMonitor.iconButton("返回版本列表", "lucide/arrow-left", 17, this::showCatalog);
         var versionName = label(version.id(), "install-version-name");
         var versionIcon = PclArtwork.block(gameBlock(version), 32);
@@ -411,8 +411,12 @@ final class VanillaDownloadPage {
         componentStatus.managedProperty().bind(componentStatus.visibleProperty());
         footer.setAlignment(Pos.CENTER);
         footer.getStyleClass().add("install-footer");
-        var layout = new javafx.scene.layout.BorderPane(content(items));
-        layout.setBottom(footer);
+        footer.setPickOnBounds(false);
+        footer.setMaxHeight(javafx.scene.layout.Region.USE_PREF_SIZE);
+        var bottomSpace = new javafx.scene.layout.Region();
+        bottomSpace.minHeightProperty().bind(footer.heightProperty().add(10));
+        var layout = new StackPane(content(items, bottomSpace), footer);
+        StackPane.setAlignment(footer, Pos.BOTTOM_CENTER);
         install.setOnAction(event -> {
             if (repairing.getAsBoolean()) {
                 notifications.post("请等待当前游戏、安装或补全任务结束。", Notifications.Kind.INFO);

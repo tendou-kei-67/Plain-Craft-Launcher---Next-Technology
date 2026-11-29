@@ -30,8 +30,9 @@ import javafx.stage.WindowEvent;
 
 /** Applies the personalization values to the live window. */
 final class WindowAppearance {
-    private static final PseudoClass PHOTO = PseudoClass.getPseudoClass("photo-background");
+    static final PseudoClass TRANSLUCENT = PseudoClass.getPseudoClass("translucent-surface");
     private static final PseudoClass PLAIN = PseudoClass.getPseudoClass("plain-background");
+    private static final PseudoClass FLAT = PseudoClass.getPseudoClass("flat-surface");
     private final AppearanceOptions options;
     private final Label brand;
     private final HBox navigation;
@@ -59,7 +60,7 @@ final class WindowAppearance {
         this.frame = frame;
         this.page = page;
         this.notifications = notifications;
-        material = new MaterialBackdrop(options, page, background);
+        material = new MaterialBackdrop(options, frame, page, background);
         refreshBlocked = gaming.and(options.autoPauseVideo);
         defaultBrand = brand.getGraphic();
         video.setId("backgroundVideo");
@@ -203,11 +204,16 @@ final class WindowAppearance {
         picture.setHeight(height);
         background.resizeRelocate(0, 0, width, height);
         boolean enabled = current != null;
-        page.pseudoClassStateChanged(PHOTO, enabled || video.isVisible());
-        page.pseudoClassStateChanged(PLAIN, !options.colorfulBackground.get());
+        double opacity = options.imageOpacity.get() / 1000.0;
+        boolean photoVisible = opacity > 0 && (enabled || video.isVisible());
+        boolean plain = !options.colorfulBackground.get();
+        page.pseudoClassStateChanged(PLAIN, plain);
+        boolean translucent = !plain || photoVisible;
+        page.pseudoClassStateChanged(TRANSLUCENT, translucent);
+        frame.pseudoClassStateChanged(FLAT, !translucent);
+        material.setTranslucent(translucent);
         var canvas = picture.getGraphicsContext2D();
         canvas.clearRect(0, 0, width, height);
-        double opacity = options.imageOpacity.get() / 1000.0;
         int blur = options.imageBlur.get();
         video.setOpacity(opacity);
         video.setEffect(blur == 0 ? null : new GaussianBlur(blur + 1));

@@ -25,10 +25,19 @@ final class FloatingDiscButton extends StackPane {
     private ParallelTransition appearance;
     private Timeline press;
     private Timeline hoverColor;
+    private String iconName;
+    private double iconSize;
 
     FloatingDiscButton(String id, String title, String icon, ObservableBooleanValue shown, Runnable action) {
         this.shown = shown;
-        button = TaskMonitor.iconButton(title, icon, 16, action);
+        button = new Button();
+        button.setOnAction(event -> action.run());
+        button.setAccessibleText(title);
+        button.setTooltip(new javafx.scene.control.Tooltip(title));
+        button.getStyleClass().add("pcl-action-icon");
+        iconName = icon;
+        iconSize = 16;
+        PclArtwork.setIcon(button, icon, iconSize, 18);
         button.setId(id);
         button.getStyleClass().add("minecraft-close-float");
         button.getTooltip().setShowDelay(Duration.millis(1000));
@@ -83,17 +92,27 @@ final class FloatingDiscButton extends StackPane {
     }
 
     void updateIcon(String icon, double size, String tooltip) {
+        if (!icon.equals(iconName) || size != iconSize) {
+            iconName = icon;
+            iconSize = size;
+            PclArtwork.setIcon(button, icon, size, 18);
+            var graphic = button.getGraphic();
+            button.setGraphic(null);
+            artwork.getChildren().setAll(graphic);
+            button.setGraphic(disc);
+        }
         if (tooltip.equals(button.getAccessibleText())) return;
-        PclArtwork.setIcon(button, icon, size, 16);
-        var graphic = button.getGraphic();
-        button.setGraphic(null);
-        artwork.getChildren().setAll(graphic);
-        button.setGraphic(disc);
         button.setAccessibleText(tooltip);
         button.getTooltip().setText(tooltip);
     }
 
     void rightClick(Runnable action) {
+        button.addEventHandler(javafx.scene.input.MouseEvent.MOUSE_PRESSED, event -> {
+            if (event.getButton() == javafx.scene.input.MouseButton.SECONDARY) animatePress(true);
+        });
+        button.addEventHandler(javafx.scene.input.MouseEvent.MOUSE_RELEASED, event -> {
+            if (event.getButton() == javafx.scene.input.MouseButton.SECONDARY) animatePress(false);
+        });
         button.addEventHandler(javafx.scene.input.MouseEvent.MOUSE_CLICKED, event -> {
             if (event.getButton() == javafx.scene.input.MouseButton.SECONDARY) {
                 action.run();
@@ -110,17 +129,27 @@ final class FloatingDiscButton extends StackPane {
         rectangle.yProperty().bind(position);
         rectangle.heightProperty().bind(disc.heightProperty().subtract(position));
         shade.setClip(rectangle);
-        var motion = new javafx.animation.Timeline[1];
         Runnable update = () -> {
-            if (motion[0] != null) motion[0].stop();
-            double target = disc.getHeight() * (1 - Math.clamp(fraction.doubleValue(), 0, 1));
-            motion[0] = UiMotion.track(position, target, 0, 100, Interpolator.LINEAR);
-            motion[0].play();
+            position.set(disc.getHeight() * (1 - Math.clamp(fraction.doubleValue(), 0, 1)));
         };
         fraction.addListener(ignored -> update.run());
         disc.heightProperty().addListener(ignored -> update.run());
         disc.getChildren().add(1, shade);
         update.run();
+    }
+
+    void ripple() {
+        if (!shown.get() || getScene() == null) return;
+        var wave = new Region();
+        wave.getStyleClass().add("floating-disc-ripple");
+        wave.setOpacity(.5);
+        wave.scaleYProperty().bind(wave.scaleXProperty());
+        disc.getChildren().addFirst(wave);
+        var motion = new ParallelTransition(
+                UiMotion.track(wave.opacityProperty(), 0, 0, 1000, Interpolator.LINEAR),
+                UiMotion.track(wave.scaleXProperty(), 14, 0, 1000, UiMotion.EXTRA_RIPPLE));
+        motion.setOnFinished(event -> disc.getChildren().remove(wave));
+        motion.play();
     }
 
     private void reveal(boolean show) {
@@ -156,15 +185,7 @@ final class FloatingDiscButton extends StackPane {
             press = UiMotion.track(disc.scaleXProperty(), 1, 0, button.isHover() ? 300 : 500,
                     button.isHover() ? UiMotion.BACK_MIDDLE : UiMotion.OUT_MIDDLE);
         } else {
-            double start = disc.getScaleX();
-            var easing = new Interpolator() {
-                @Override protected double curve(double t) { return t; }
-                @Override public double interpolate(double from, double to, double t) {
-                    return start + (.85 - start) * UiMotion.OUT_STRONG.interpolate(0.0, 1.0, t)
-                            - .05 * UiMotion.OUT_MIDDLE.interpolate(0.0, 1.0, Math.min(1, t * 800 / 60));
-                }
-            };
-            press = UiMotion.track(disc.scaleXProperty(), .8, 0, 800, easing);
+            press = UiMotion.pressExtra(disc.scaleXProperty());
         }
         press.play();
     }

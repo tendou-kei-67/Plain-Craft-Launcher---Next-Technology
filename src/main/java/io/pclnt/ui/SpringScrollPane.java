@@ -11,6 +11,8 @@ import javafx.scene.input.ScrollEvent;
 
 /** Scrolls in viewport pixels with an underdamped spring instead of a duration. */
 final class SpringScrollPane extends ScrollPane {
+    static final javafx.event.EventType<javafx.event.Event> POSITION_CHANGED =
+            new javafx.event.EventType<>(javafx.event.Event.ANY, "PCL_SCROLL_POSITION_CHANGED");
     private static final double MASS = 1, STIFFNESS = 120, DAMPING = 18;
     private static final double DECAY = DAMPING / (2 * MASS);
     private static final double FREQUENCY = Math.sqrt(STIFFNESS / MASS - DECAY * DECAY);
@@ -31,12 +33,22 @@ final class SpringScrollPane extends ScrollPane {
             if (!writing) {
                 stop();
             }
+            if (getScene() != null) fireEvent(new javafx.event.Event(this, this, POSITION_CHANGED));
         });
         sceneProperty().addListener((observable, old, scene) -> {
             if (scene == null) {
                 stop();
             }
         });
+    }
+
+    double verticalOffset() { return offset(extent()); }
+
+    void scrollHome() {
+        if (extent() <= 0) return;
+        if (!active) position = verticalOffset();
+        target = 0;
+        start();
     }
 
     @Override protected Skin<?> createDefaultSkin() {
