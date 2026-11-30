@@ -29,6 +29,7 @@ final class CardHover {
         MaterialBackdrop.install(card, 5, hoverTint);
         var tint = hoverTint ? installTint(card) : null;
         var outline = new Rectangle();
+        outline.getStyleClass().add("pcl-card-outline");
         outline.setManaged(false);
         outline.setMouseTransparent(true);
         outline.setFill(null);

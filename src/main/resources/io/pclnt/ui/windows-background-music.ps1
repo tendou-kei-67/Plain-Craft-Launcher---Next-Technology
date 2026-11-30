@@ -4,6 +4,12 @@ $encoding = New-Object System.Text.UTF8Encoding($false)
 [Console]::OutputEncoding = $encoding
 $null = [Windows.Media.Playback.MediaPlayer,Windows.Media,ContentType=WindowsRuntime]
 $null = [Windows.Media.Core.MediaSource,Windows.Media,ContentType=WindowsRuntime]
+$null = [Windows.Storage.StorageFile,Windows.Storage,ContentType=WindowsRuntime]
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+$asTask = [System.WindowsRuntimeSystemExtensions].GetMethods().Where({
+    $_.Name -eq 'AsTask' -and $_.IsGenericMethod -and $_.GetParameters().Count -eq 1 -and
+    $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1'
+})[0].MakeGenericMethod([Windows.Storage.StorageFile])
 
 # Queue WinRT callbacks in managed code. A PowerShell script block cannot run on a WinRT callback thread.
 Add-Type -TypeDefinition @'
@@ -78,14 +84,17 @@ try {
                         $control.IsStopEnabled = $false
                         [PclMusicEvents]::Attach($control, 'ButtonPressed', $id, 'Button')
                         [PclMusicEvents]::Attach($player, 'MediaEnded', $id, '')
-                        [PclMusicEvents]::Attach($player, 'MediaFailed', $id, '')
+                        [PclMusicEvents]::Attach($player, 'MediaFailed', $id, 'ErrorMessage')
                         [PclMusicEvents]::Attach($player, 'MediaOpened', $id, '')
                         $display = $control.DisplayUpdater
                         $display.Type = 'Music'
                         $display.MusicProperties.Title = [string]$message.title
                         $display.MusicProperties.Artist = 'PCL-NT'
                         $null = $display.Update()
-                        $player.Source = [Windows.Media.Core.MediaSource]::CreateFromUri($uri)
+                        $openFile = [Windows.Storage.StorageFile]::GetFileFromPathAsync($uri.LocalPath)
+                        $fileTask = $asTask.Invoke($null, @($openFile))
+                        $file = $fileTask.GetAwaiter().GetResult()
+                        $player.Source = [Windows.Media.Core.MediaSource]::CreateFromStorageFile($file)
                         if ($message.play) { $player.Play() }
                     }
                     'play' { if ($player) { $player.Play() } }
@@ -94,11 +103,16 @@ try {
                     'volume' { if ($player) { $player.Volume = [double]$message.value } }
                     'system' {
                         $system = [bool]$message.value
-                        if ($player) { $player.SystemMediaTransportControls.IsEnabled = $system; $last = '' }
+                        if ($player) {
+                            $control = $player.SystemMediaTransportControls
+                            $control.IsEnabled = $system
+                            $last = ''
+                            [Console]::WriteLine("event $id SystemControls " + $control.IsEnabled)
+                        }
                     }
                 }
             } catch {
-                [Console]::WriteLine("event $id MediaFailed")
+                [Console]::WriteLine("event $id MediaFailed " + ($_.Exception.Message -replace '[\r\n]+', ' '))
             }
             $inputLine = [PclMusicEvents]::ReadCommand()
         }

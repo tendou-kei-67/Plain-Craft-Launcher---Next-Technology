@@ -7,9 +7,12 @@ import java.util.concurrent.TimeUnit;
 import javafx.animation.KeyFrame;
 import javafx.animation.Timeline;
 import javafx.beans.property.BooleanProperty;
+import javafx.beans.property.ReadOnlyObjectProperty;
+import javafx.beans.property.ReadOnlyObjectWrapper;
 import javafx.concurrent.Task;
 import javafx.css.PseudoClass;
 import javafx.scene.Node;
+import javafx.scene.paint.Color;
 import javafx.stage.Stage;
 import javafx.stage.WindowEvent;
 import javafx.util.Duration;
@@ -19,6 +22,7 @@ final class ThemeMode {
     private final AppearanceOptions options;
     private final Node root;
     private final BooleanProperty dark;
+    private final ReadOnlyObjectWrapper<Color> titleAccent = new ReadOnlyObjectWrapper<>();
     private final Timeline poll;
     private boolean systemDark;
     private boolean reading;
@@ -40,6 +44,8 @@ final class ThemeMode {
         poll.setCycleCount(Timeline.INDEFINITE);
         apply();
     }
+
+    ReadOnlyObjectProperty<Color> titleAccentProperty() { return titleAccent.getReadOnlyProperty(); }
 
     void watch(Stage stage) {
         stage.focusedProperty().addListener((observable, old, focused) -> {
@@ -102,7 +108,14 @@ final class ThemeMode {
         root.pseudoClassStateChanged(PseudoClass.getPseudoClass("sky-blue"), color == 0);
         root.pseudoClassStateChanged(PseudoClass.getPseudoClass("crash-blue"), color == 2);
         if (appliedDark != useDark || appliedColor != color) {
-            root.setStyle(palette(useDark, color));
+            String[] colors = accentColors(useDark, color);
+            String titleInk = switch (color) {
+                case 0 -> "#00BBFF";
+                case 1 -> "#0562C0";
+                default -> colors[2];
+            };
+            titleAccent.set(Color.web(titleInk));
+            root.setStyle("-title-pill-accent:" + titleInk + ";" + palette(useDark, color, colors));
             appliedDark = useDark;
             appliedColor = color;
         }
@@ -125,13 +138,16 @@ final class ThemeMode {
         return dark;
     }
 
-    private static String palette(boolean dark, int scheme) {
+    private static String palette(boolean dark, int scheme, String[] colors) {
+        String resourceSelection = "-selection-ink:" + colors[0] + ";-selection-title:" + colors[1]
+                + ";-selection-active:" + colors[2] + ";-selection-pressed:" + colors[5]
+                + ";-selection-hover:" + colors[6] + "bb;-selection-idle:" + colors[7] + "01;"
+                + "-selection-disabled:" + oklch(dark ? .45 : .8, 0, 0) + ";";
         // Retain the existing original PCL light palette for the default Dragon Cat Blue.
         if (!dark && scheme == 1) {
-            return "";
+            return resourceSelection;
         }
         double hue = hue(scheme);
-        String[] colors = accentColors(dark, scheme);
         double background = dark ? .2 : 1;
         String blue = dark ? oklch(.83, .09, hue) : colors[2];
         String outline = dark ? oklch(.81, .10, hue) : colors[1];
@@ -147,7 +163,7 @@ final class ThemeMode {
                 + ";-home-start:" + oklch(.84 * background, .093, hue + 15)
                 + ";-home-center:" + oklch(.96 * background, .028, hue)
                 + ";-home-end:" + oklch(.84 * background, .093, hue - 15)
-                + ";-avatar:" + colors[3] + ";";
+                + ";-avatar:" + colors[3] + ";" + resourceSelection;
     }
 
     private static double hue(int scheme) {

@@ -49,6 +49,7 @@ import javafx.stage.FileChooser;
 
 import static io.pclnt.ui.LauncherController.content;
 import static io.pclnt.ui.LauncherController.label;
+import static io.pclnt.ui.InstanceSelectionBar.action;
 import static io.pclnt.ui.VanillaDownloadPage.button;
 
 final class InstanceModsPage {
@@ -86,19 +87,18 @@ final class InstanceModsPage {
     private final SimpleBooleanProperty emptyLibrary = new SimpleBooleanProperty();
     private final SimpleBooleanProperty deletePermanently = new SimpleBooleanProperty();
     private final Button selectAll = button("全选", this::selectAll);
-    private final Button enable = selectionButton("启用", "lucide/circle-check", () -> changeEnabled(selection(State.DISABLED), true));
-    private final Button disable = selectionButton("禁用", "lucide/circle-minus", () -> changeEnabled(selection(State.ENABLED), false));
-    private final Button update = selectionButton("更新", "lucide/upload", () -> update(List.copyOf(selected)));
-    private final Button share = selectionButton("分享", "lucide/share-2", this::share);
-    private final Button favorite = selectionButton("收藏", "lucide/heart", this::favorites);
+    private final Button enable = action("启用", "lucide/circle-check", () -> changeEnabled(selection(State.DISABLED), true));
+    private final Button disable = action("禁用", "lucide/circle-minus", () -> changeEnabled(selection(State.ENABLED), false));
+    private final Button update = action("更新", "lucide/upload", () -> update(List.copyOf(selected)));
+    private final Button share = action("分享所选", "lucide/share-2", this::share);
+    private final Button favorite = action("收藏", "lucide/heart-filled", this::favorites);
     private final ResourceFavorites favorites;
-    private final Button delete = selectionButton("删除", "lucide/trash-2", () -> {
+    private final Button delete = action("删除", "lucide/trash-2", () -> {
         boolean permanently = deletePermanently.get();
         deletePermanently.set(false);
         remove(List.copyOf(selected), permanently);
     });
-    private final javafx.scene.control.Label selectedCount = label("", "card-text");
-    private final PclCard selectionBar;
+    private final InstanceSelectionBar selectionBar;
     private List<Archive> archives = List.of();
     private List<Archive> shown = List.of();
     private Comparator<Archive> order = Comparator.comparing(this::title, String.CASE_INSENSITIVE_ORDER);
@@ -124,19 +124,13 @@ final class InstanceModsPage {
         this.favorites = favorites;
         this.nameStyle = nameStyle;
         captureShift(delete, deletePermanently);
-        var barButtons = new FlowPane(8, 6, update);
-        if (kind == Kind.MOD) barButtons.getChildren().addAll(enable, disable);
-        if (favorites != null) barButtons.getChildren().add(favorite);
-        barButtons.getChildren().addAll(share, delete, selectionButton("取消选择", "lucide/x", () -> {
+        var cancel = action("取消选择", "lucide/x", () -> {
             selected.clear();
             refreshSelection();
-        }));
-        barButtons.setAlignment(Pos.CENTER);
-        var body = new VBox(6, selectedCount, barButtons);
-        body.setAlignment(Pos.CENTER);
-        selectionBar = PclCard.fixedBody("", body);
-        selectionBar.getStyleClass().add("datapack-selection");
-        selectionBar.managedProperty().bind(selectionBar.visibleProperty());
+        });
+        selectionBar = kind == Kind.MOD
+                ? new InstanceSelectionBar(update, enable, disable, favorite, share, delete, cancel)
+                : new InstanceSelectionBar(update, favorite, share, delete, cancel);
         working.addListener(ignored -> refreshSelection());
     }
 
@@ -208,13 +202,9 @@ final class InstanceModsPage {
         var empty = emptyLibraryCard(browse);
         SettingsPage.bindVisible(empty, emptyLibrary);
         SettingsPage.bindVisible(scroll, emptyLibrary.not());
-        var view = new StackPane(scroll, empty, selectionBar);
+        var view = new StackPane(scroll, empty);
         StackPane.setMargin(empty, new Insets(40));
-        selectionBar.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
-        StackPane.setAlignment(selectionBar, Pos.BOTTOM_CENTER);
-        StackPane.setMargin(selectionBar, new Insets(0, 25, 10, 25));
-        selectionBar.visibleProperty().addListener((obs, old, visible) ->
-                VBox.setMargin(list, new Insets(0, 0, visible ? Math.max(80, selectionBar.prefHeight(view.getWidth() - 50)) : 0, 0)));
+        selectionBar.overlay(view, list);
         if (kind == Kind.MOD) {
             Runnable openRelations = () -> navigate.accept(new ModRelationsPage(this::scanRelations, this::title,
                     () -> navigate.accept(view)).view());
@@ -717,13 +707,6 @@ final class InstanceModsPage {
         }
     }
 
-    private static Button selectionButton(String text, String icon, Runnable action) {
-        var button = button(text, action);
-        button.getStyleClass().add("pcl-icon-text-button");
-        PclArtwork.setIcon(button, icon, 15);
-        return button;
-    }
-
     private static void captureShift(Button button, SimpleBooleanProperty state) {
         button.addEventFilter(MouseEvent.MOUSE_PRESSED, event -> state.set(event.isShiftDown()));
         button.addEventFilter(KeyEvent.KEY_PRESSED, event -> state.set(event.isShiftDown()));
@@ -738,8 +721,7 @@ final class InstanceModsPage {
 
     private void refreshSelection() {
         visibleRows.forEach((archive, row) -> row.setSelected(selected.contains(archive)));
-        selectedCount.setText("已选择 " + selected.size() + " 个文件");
-        selectionBar.setVisible(!selected.isEmpty());
+        selectionBar.update(selected.size());
         boolean all = !shown.isEmpty() && selected.containsAll(shown);
         selectAll.setText(all ? "取消全选" : "全选");
         selectAll.setDisable(working.get() || scan != null || shown.isEmpty());
@@ -747,7 +729,7 @@ final class InstanceModsPage {
         disable.setDisable(working.get() || selection(State.ENABLED).isEmpty());
         update.setDisable(working.get() || selected.stream().noneMatch(entry -> updateFor(entry) != null));
         share.setDisable(selected.isEmpty() || selected.stream().anyMatch(entry -> !matches.containsKey(entry)));
-        favorite.setDisable(share.isDisabled());
+        favorite.setDisable(favorites == null || share.isDisabled());
         delete.setDisable(working.get() || selected.isEmpty());
     }
 

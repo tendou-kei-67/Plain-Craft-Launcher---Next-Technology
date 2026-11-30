@@ -1,6 +1,9 @@
 package io.pclnt.ui;
 
 import io.pclnt.minecraft.CommunityResources;
+import io.pclnt.minecraft.GameCrashReport;
+import io.pclnt.minecraft.GameCrashWatch;
+import io.pclnt.minecraft.GameCrashWatch.State;
 import io.pclnt.minecraft.GameLaunch;
 import io.pclnt.minecraft.GameWindowDetection;
 import io.pclnt.minecraft.VanillaInstaller;
@@ -109,6 +112,7 @@ public final class LauncherController {
         pages = new ViewTransition(pageHost, ViewTransition.Type.MAIN);
         installArtwork();
         themeMode = new ThemeMode(appearanceOptions, frame, darkTheme);
+        UiMotion.installTitleButtons(titleNavigation, themeMode.titleAccentProperty());
         notifications = new Notifications(frame, notificationButton);
         music = new BackgroundMusic(appearanceOptions, notifications);
         tasks = new TaskMonitor(appearanceOptions);
@@ -912,12 +916,14 @@ public final class LauncherController {
         }
         String targetServer = server != null ? server : world == null && !instanceSettings.server().autoJoin().get().isBlank()
                 ? instanceSettings.server().autoJoin().get() : null;
+        var launcher = gameLaunch;
         var launchedRoot = vanillaInstaller.root();
         var options = resolveInstanceOptions(instanceSettings);
+        var gameDirectory = vanillaInstaller.gameDirectory(instance, options.isolated());
         boolean optimizeMemory = WindowsMemory.supported() && instanceSettings.optimizeBeforeLaunch(appearanceOptions);
         int visibility = test ? 1 : appearanceOptions.launchVisibility.get();
         var stage = (Stage) frame.getScene().getWindow();
-        var attempt = new LaunchAttempt();
+        var attempt = new LaunchAttempt(launchedRoot, gameDirectory, instance);
         launchAttempt = attempt;
         var task = new Task<Process>() {
             private io.pclnt.minecraft.Yggdrasil.Session validated;
@@ -941,16 +947,18 @@ public final class LauncherController {
                 Process process;
                 if (microsoftSession != null) {
                     validatedMicrosoft = accounts.microsoft().forLaunch(microsoftSession);
+                    attempt.microsoft = validatedMicrosoft;
                     prepareGame();
-                    process = gameLaunch.microsoft(instance, validatedMicrosoft, options, world, targetServer);
+                    process = launcher.microsoft(instance, validatedMicrosoft, options, world, targetServer);
                 } else if (session != null) {
                     var service = accounts.yggdrasil();
                     validated = service.forLaunch(session);
+                    attempt.thirdParty = validated;
                     prepareGame();
-                    process = gameLaunch.thirdParty(instance, service, validated, options, world, targetServer);
+                    process = launcher.thirdParty(instance, service, validated, options, world, targetServer);
                 } else {
                     prepareGame();
-                    process = gameLaunch.offline(instance, profile.name(), profile.uuid(), options, world, targetServer);
+                    process = launcher.offline(instance, profile.name(), profile.uuid(), options, world, targetServer);
                 }
                 attempt.process = process;
                 javafx.application.Platform.runLater(() -> {
@@ -959,14 +967,18 @@ public final class LauncherController {
                     if (test) GameLogWindow.show(stage, instance);
                 });
                 try {
-                    waitForGame(process);
+                    var log = instance.directory().resolve(GameCrashWatch.OUTPUT);
+                    attempt.watcher = new GameCrashWatch(log, launcher.checksCrashExitCode(instance));
+                    attempt.state = waitForGame(process, attempt.watcher);
                     attempt.checkCancelled();
-                    updateProgress(1, 1);
-                    return process;
                 } catch (Exception failure) {
+                    closeCrashWatcher(attempt);
                     stopMinecraft(process);
                     throw failure;
                 }
+                if (attempt.state == GameCrashWatch.State.CRASHED) throw new GameCrashDuringLaunch();
+                if (attempt.state == GameCrashWatch.State.RUNNING) updateProgress(1, 1);
+                return process;
             }
 
             private void prepareGame() throws InterruptedException {
@@ -975,26 +987,27 @@ public final class LauncherController {
                 updateMessage("正在准备游戏文件并创建进程……");
             }
 
-            private void waitForGame(Process process) throws IOException, InterruptedException {
+            private GameCrashWatch.State waitForGame(Process process, GameCrashWatch watcher) throws IOException, InterruptedException {
                 boolean canDetect = GameWindowDetection.available();
-                updateMessage(canDetect ? "等待游戏窗口出现" : "当前桌面无法检测游戏窗口，可取消启动。");
+                updateMessage(canDetect ? "等待游戏窗口出现" : "等待游戏加载完成");
                 long start = System.nanoTime();
-                while (process.isAlive()) {
+                while (true) {
                     attempt.checkCancelled();
-                    if (canDetect) {
+                    boolean windowAppeared = false;
+                    if (canDetect && process.isAlive()) {
                         try {
-                            if (GameWindowDetection.visible(process)) return;
+                            windowAppeared = GameWindowDetection.visible(process);
                         } catch (LinkageError | RuntimeException error) {
                             canDetect = false;
-                            updateMessage("无法检测游戏窗口，可取消启动。");
+                            updateMessage("等待游戏加载完成");
                         }
                     }
+                    var status = watcher.poll(windowAppeared, !canDetect, process.isAlive() ? null : process.exitValue());
+                    if (status != GameCrashWatch.State.LOADING) return status;
                     double seconds = (System.nanoTime() - start) / 1_000_000_000.0;
                     updateProgress(.8 + .18 * (1 - Math.exp(-seconds / 25)), 1);
                     Thread.sleep(100);
                 }
-                throw new IOException("游戏窗口出现前进程已退出（退出码 " + process.exitValue()
-                        + "），请查看版本目录下的 logs/pcl-nt-launch.log");
             }
 
             @Override protected void succeeded() { rememberSession(); }
@@ -1046,24 +1059,25 @@ public final class LauncherController {
             Process process = task.getValue();
             if (attempt.cancelled) {
                 Thread.startVirtualThread(() -> {
+                    closeCrashWatcher(attempt);
                     stopMinecraft(process);
                     javafx.application.Platform.runLater(() -> finishLaunchFailure(attempt, launchActions, null));
                 });
                 return;
             }
-            if (!process.isAlive()) {
-                finishLaunchFailure(attempt, launchActions, new IOException("游戏进程已退出（退出码 "
-                        + process.exitValue() + "），请查看版本目录下的 logs/pcl-nt-launch.log"));
-                return;
-            }
             launchSidebar.setCenter(loginHost);
             launchSidebar.setBottom(launchActions);
+            if (attempt.state != State.RUNNING || !process.isAlive()) {
+                watchGame(attempt, stage, visibility, false);
+                return;
+            }
             attempt.ready = true;
             appearance.setGaming(true);
             music.gameStarted();
             appearanceOptions.recordLaunch(launchedRoot, instance.id());
             notifications.post("已启动 Minecraft " + instance.id(), Notifications.Kind.SUCCESS);
             if (visibility == 0) {
+                closeCrashWatcher(attempt);
                 close();
                 return;
             }
@@ -1075,24 +1089,17 @@ public final class LauncherController {
             } else if (visibility == 4) {
                 minimize();
             }
-            process.onExit().thenAccept(exited -> javafx.application.Platform.runLater(() -> {
-                finishGame(attempt);
-                if (visibility == 2) {
-                    javafx.application.Platform.exit();
-                    return;
-                }
-                if (visibility == 3) {
-                    stage.show();
-                    javafx.application.Platform.setImplicitExit(true);
-                }
-                if (attempt.closeRequested) {
-                    notifications.post("已关闭运行中的 Minecraft！", Notifications.Kind.SUCCESS);
-                } else if (exited.exitValue() != 0) {
-                    notifications.post("游戏异常退出，请查看版本目录下的 logs/pcl-nt-launch.log", Notifications.Kind.ERROR);
-                }
-            }));
+            watchGame(attempt, stage, visibility, true);
         });
-        task.setOnFailed(event -> finishLaunchFailure(attempt, launchActions, task.getException()));
+        task.setOnFailed(event -> {
+            if (task.getException() instanceof GameCrashDuringLaunch) {
+                launchSidebar.setCenter(loginHost);
+                launchSidebar.setBottom(launchActions);
+                watchGame(attempt, stage, visibility, false);
+            } else {
+                finishLaunchFailure(attempt, launchActions, task.getException());
+            }
+        });
         attempt.cancel = tasks.start("启动 Minecraft " + instance.id(), instance.id(), task, false, true, () -> {
             attempt.cancelled = true;
             cancel.setDisable(true);
@@ -1100,15 +1107,85 @@ public final class LauncherController {
         });
     }
 
+    private static final class GameCrashDuringLaunch extends IOException {
+        private GameCrashDuringLaunch() { super("Minecraft 出现错误"); }
+    }
+
     private static final class LaunchAttempt {
+        private final Path root;
+        private final Path gameDirectory;
+        private final VanillaInstaller.Instance instance;
         private volatile boolean cancelled;
+        private volatile boolean closeRequested;
+        private volatile boolean crashed;
         private volatile Process process;
+        private GameCrashWatch watcher;
+        private State state;
+        private io.pclnt.minecraft.MicrosoftLogin.Session microsoft;
+        private io.pclnt.minecraft.Yggdrasil.Session thirdParty;
         private boolean ready;
-        private boolean closeRequested;
         private Runnable cancel;
+
+        private LaunchAttempt(Path root, Path gameDirectory, VanillaInstaller.Instance instance) {
+            this.root = root;
+            this.gameDirectory = gameDirectory;
+            this.instance = instance;
+        }
 
         private void checkCancelled() throws InterruptedException {
             if (cancelled || Thread.currentThread().isInterrupted()) throw new InterruptedException("已取消启动");
+        }
+    }
+
+    private void watchGame(LaunchAttempt attempt, Stage stage, int visibility, boolean started) {
+        Thread.startVirtualThread(() -> {
+            Process process = attempt.process;
+            try (var watcher = attempt.watcher) {
+                while (true) {
+                    boolean exited = !process.isAlive();
+                    var state = watcher.poll(false, false, exited ? process.exitValue() : null);
+                    if (state == State.CRASHED && !attempt.cancelled && !attempt.closeRequested && !attempt.crashed) {
+                        attempt.crashed = true;
+                        notifications.post("检测到 Minecraft 出现错误，错误分析已开始……", Notifications.Kind.ERROR);
+                        Thread.sleep(2000);
+                        watcher.poll(false, false, process.isAlive() ? null : process.exitValue());
+                        var report = GameCrashReport.collect(attempt.root, attempt.gameDirectory, attempt.instance,
+                                appearanceOptions.directory, watcher.output(), attempt.microsoft, attempt.thirdParty);
+                        javafx.application.Platform.runLater(() -> {
+                            if (!window.closing()) GameCrashDialog.show(frame, report, notifications);
+                        });
+                    }
+                    if (exited) break;
+                    Thread.sleep(100);
+                }
+            } catch (IOException | RuntimeException failure) {
+                System.getLogger(LauncherController.class.getName()).log(System.Logger.Level.WARNING, "Minecraft 错误分析失败", failure);
+                process.onExit().join();
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+            javafx.application.Platform.runLater(() -> {
+                finishGame(attempt);
+                if (!started || window.closing()) return;
+                if (visibility == 2 && !attempt.crashed && !attempt.closeRequested) {
+                    javafx.application.Platform.exit();
+                    return;
+                }
+                if (visibility == 2 || visibility == 3) {
+                    stage.show();
+                    javafx.application.Platform.setImplicitExit(true);
+                }
+                if (attempt.closeRequested) notifications.post("已关闭运行中的 Minecraft！", Notifications.Kind.SUCCESS);
+            });
+        });
+    }
+
+    private static void closeCrashWatcher(LaunchAttempt attempt) {
+        if (attempt.watcher == null) return;
+        try {
+            attempt.watcher.close();
+        } catch (IOException failure) {
+            System.getLogger(LauncherController.class.getName()).log(System.Logger.Level.DEBUG, "无法关闭 Minecraft 日志", failure);
         }
     }
 
@@ -1138,7 +1215,7 @@ public final class LauncherController {
         var attempt = launchAttempt;
         if (attempt == null || attempt.closeRequested || attempt.process == null || !attempt.process.isAlive()) return;
         attempt.closeRequested = true;
-        if (!attempt.ready) {
+        if (!attempt.ready && !attempt.crashed && attempt.state == null) {
             attempt.cancel.run();
             return;
         }

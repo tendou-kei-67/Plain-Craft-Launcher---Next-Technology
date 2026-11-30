@@ -12,6 +12,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import javafx.animation.PauseTransition;
 import javafx.beans.property.SimpleBooleanProperty;
 import javafx.beans.property.SimpleDoubleProperty;
 import javafx.beans.property.SimpleIntegerProperty;
@@ -19,9 +20,11 @@ import javafx.concurrent.Task;
 import javafx.scene.Node;
 import javafx.scene.control.Tooltip;
 import javafx.scene.layout.FlowPane;
+import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
 import javafx.scene.media.Media;
 import javafx.scene.media.MediaPlayer;
+import javafx.util.Duration;
 
 import static io.pclnt.ui.VanillaDownloadPage.button;
 import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
@@ -35,6 +38,7 @@ final class BackgroundMusic implements AutoCloseable {
     private final SimpleDoubleProperty progress = new SimpleDoubleProperty();
     private final SimpleBooleanProperty busy = new SimpleBooleanProperty();
     private final SimpleBooleanProperty systemAvailable = new SimpleBooleanProperty(WindowsMusicPlayer.supported());
+    private final PauseTransition nativeOpening = new PauseTransition(Duration.seconds(10));
     private final List<Path> tracks = new ArrayList<>();
     private final ArrayDeque<Path> waiting = new ArrayDeque<>();
     private FloatingDiscButton floating;
@@ -48,6 +52,11 @@ final class BackgroundMusic implements AutoCloseable {
     BackgroundMusic(AppearanceOptions options, Notifications notifications) {
         this.options = options;
         this.notifications = notifications;
+        nativeOpening.setOnFinished(event -> {
+            System.getLogger(BackgroundMusic.class.getName()).log(System.Logger.Level.WARNING,
+                    "Windows background music did not finish opening the current track");
+            retryWithInternalPlayer();
+        });
         options.musicVolume.addListener((obs, old, value) -> {
             if (player != null) player.setVolume(volume());
             if (nativePlayer != null) nativePlayer.volume(volume());
@@ -84,14 +93,19 @@ final class BackgroundMusic implements AutoCloseable {
         var stop = SettingsPage.check("游戏启动后自动暂停播放，游戏退出后自动开始播放", options.musicStopInGame);
         var system = SettingsPage.check("接入系统媒体传输控制 (SMTC) 控件", options.musicSystemControls);
         system.setId("musicSystemControls");
-        var tip = new Tooltip();
-        tip.textProperty().bind(systemAvailable.map(available -> available
-                ? "启用后，可以使用 Windows 系统控制中心和媒体快捷键控制 PCL-NT 的音乐播放。"
-                : "当前系统的 Windows 媒体控件不可用。"));
-        system.setTooltip(tip);
         system.disableProperty().bind(systemAvailable.not());
         for (var check : List.of(shuffle, auto, start, stop, system)) check.setMinHeight(22);
-        var detail = new VBox(5, shuffle, auto, start, stop, system);
+        var systemRow = new HBox(system);
+        String unavailable = com.sun.jna.Platform.isWindows()
+                ? "Windows 媒体控件连接失败。背景音乐会改用启动器内置播放器。"
+                : "此选项适用于 Windows 的系统媒体控件。";
+        var tip = new Tooltip();
+        tip.textProperty().bind(systemAvailable.map(available -> available
+                ? "启用后，可以使用 Windows 系统媒体控件和媒体快捷键控制 PCL-NT 的音乐播放。"
+                : unavailable));
+        Tooltip.install(systemRow, tip);
+        system.accessibleHelpProperty().bind(tip.textProperty());
+        var detail = new VBox(5, shuffle, auto, start, stop, systemRow);
         var open = button("打开文件夹", this::open);
         open.setTooltip(new Tooltip("将音乐放到该文件夹，PCL-NT 将会播放其中的音乐。"));
         var refresh = button("刷新背景音乐", () -> refresh(true));
@@ -269,11 +283,29 @@ final class BackgroundMusic implements AutoCloseable {
         if (systemAvailable.get()) {
             if (nativePlayer == null) nativePlayer = new WindowsMusicPlayer(options.directory.resolve(".media-tmp"), this::nativeEvent);
             nativePlayer.load(generation, path, title(path), play, volume(), options.musicSystemControls.get());
-        } else if (extension(path).equals("flac")) {
+            nativeOpening.playFromStart();
+        } else {
+            startInternal(path, generation);
+        }
+    }
+
+    private void startInternal(Path path, int generation) {
+        if (extension(path).equals("flac")) {
             convert(path, generation);
         } else {
             javaFxStart(path, generation);
         }
+    }
+
+    private void retryWithInternalPlayer() {
+        if (current == null || closed) return;
+        Path path = current;
+        boolean play = wanted;
+        stopTrack();
+        current = path;
+        wanted = playing = play;
+        updateFloating();
+        startInternal(path, playback);
     }
 
     private void convert(Path path, int generation) {
@@ -400,15 +432,23 @@ final class BackgroundMusic implements AutoCloseable {
             if (fields[0].equals("state") && fields.length == 5) {
                 long duration = Long.parseLong(fields[4]);
                 long time = Long.parseLong(fields[3]);
-                if (duration > 0) progress.set(Math.clamp(time / (double) duration, 0, 1));
+                if (duration > 0) {
+                    nativeOpening.stop();
+                    progress.set(Math.clamp(time / (double) duration, 0, 1));
+                }
                 if (fields[2].equals("Playing") || fields[2].equals("Paused")) {
                     playing = fields[2].equals("Playing");
                     updateFloating();
                 }
             } else if (fields[0].equals("event")) {
                 switch (fields[2]) {
+                    case "MediaOpened" -> nativeOpening.stop();
                     case "MediaEnded" -> next(wanted, false);
-                    case "MediaFailed" -> failed(playback);
+                    case "MediaFailed" -> {
+                        if (fields.length > 3) System.getLogger(BackgroundMusic.class.getName()).log(System.Logger.Level.WARNING,
+                                fields[3] + (fields.length == 5 ? " " + fields[4] : ""));
+                        retryWithInternalPlayer();
+                    }
                     case "ButtonPressed" -> {
                         if (fields.length < 4) return;
                         switch (fields[3].strip()) {
@@ -445,10 +485,9 @@ final class BackgroundMusic implements AutoCloseable {
         wanted = play;
         playing = play;
         if (current == null && play) next(true, false);
-        else if (nativePlayer != null) nativePlayer.action(play ? "play" : "pause");
         else if (player != null) {
             if (play) player.play(); else player.pause();
-        }
+        } else if (nativePlayer != null && conversion == null) nativePlayer.action(play ? "play" : "pause");
         updateFloating();
     }
 
@@ -467,6 +506,7 @@ final class BackgroundMusic implements AutoCloseable {
     }
 
     private void stopTrack() {
+        nativeOpening.stop();
         playback++;
         current = null;
         wanted = playing = false;

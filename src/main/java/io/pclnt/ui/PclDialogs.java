@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
@@ -94,6 +95,39 @@ final class PclDialogs {
         open(owner, title, caption(message), textWidth(title, message), warning, null, null, finish, buttons);
     }
 
+    static void openMessage(Node owner, String title, String message, Map<ButtonType, Runnable> actions,
+                            Consumer<ButtonType> finish, ButtonType... buttons) {
+        var content = caption(message);
+        content.setLineSpacing(1);
+        var handle = open(owner, title, content, preferredTextWidth(title, message), false, null, null, finish, buttons);
+        handle.card.getStyleClass().add("pcl-crash-dialog");
+        handle.scroll.getStyleClass().add("pcl-scroll");
+        animateCrashScroll(handle.scroll);
+        if (actions.isEmpty()) handle.buttons.getFirst().getStyleClass().remove("accent-button");
+        for (int i = 0; i < buttons.length; i++) {
+            var action = actions.get(buttons[i]);
+            if (action != null) handle.buttons.get(i).setOnAction(event -> action.run());
+        }
+    }
+
+    private static void animateCrashScroll(ScrollPane scroll) {
+        // MyScrollViewer advances by a .7 wheel multiplier over 300 ms in MyMsgText.
+        scroll.addEventFilter(javafx.scene.input.ScrollEvent.SCROLL, event -> {
+            double extent = scroll.getContent().getBoundsInLocal().getHeight() - scroll.getViewportBounds().getHeight();
+            if (extent <= 0 || event.getDeltaY() == 0) return;
+            event.consume();
+            new javafx.animation.Transition() {
+                private double previous;
+                { setCycleDuration(javafx.util.Duration.millis(300)); setInterpolator(Interpolator.LINEAR); }
+                @Override protected void interpolate(double fraction) {
+                    double eased = 1 - Math.pow(1 - fraction, 6);
+                    scroll.setVvalue(Math.clamp(scroll.getVvalue() - event.getDeltaY() * .7 * (eased - previous) / extent, 0, 1));
+                    previous = eased;
+                }
+            }.play();
+        });
+    }
+
     static ButtonType waitForMessage(Node owner, String title, String message, boolean warning, ButtonType... buttons) {
         return await(owner, title, caption(message), textWidth(title, message), warning, null, null, buttons);
     }
@@ -164,12 +198,15 @@ final class PclDialogs {
     }
 
     private static double textWidth(String title, String message) {
+        return Math.min(600, preferredTextWidth(title, message));
+    }
+
+    private static double preferredTextWidth(String title, String message) {
         Text text = new Text(message);
         text.setFont(Font.font(15));
         var heading = new Text(title);
         heading.setFont(Font.font(23));
-        return Math.max(400, Math.min(600,
-                Math.max(text.getLayoutBounds().getWidth() + 68, heading.getLayoutBounds().getWidth() + 121)));
+        return Math.max(400, Math.max(text.getLayoutBounds().getWidth() + 68, heading.getLayoutBounds().getWidth() + 121));
     }
 
     private void present() {
@@ -253,7 +290,9 @@ final class PclDialogs {
     private void detach() {
         host.getChildren().remove(overlay);
         shade.setOpacity(0);
-        if (previousFocus != null && previousFocus.getScene() == scene) previousFocus.requestFocus();
+        if (scene.getWindow().isShowing() && previousFocus != null && previousFocus.getScene() == scene) {
+            previousFocus.requestFocus();
+        }
         previousFocus = null;
     }
 
@@ -296,6 +335,7 @@ final class PclDialogs {
         private final VBox card = new VBox();
         private final Rotate rotation = new Rotate(-4);
         private final List<Button> buttons = new ArrayList<>();
+        private final ScrollPane scroll;
         private final boolean warning;
         private final Node focus;
         private final Consumer<ButtonType> finish;
@@ -319,7 +359,7 @@ final class PclDialogs {
             VBox.setMargin(heading, new Insets(-1, 70, 9, 7));
             var line = new Region();
             line.getStyleClass().add("pcl-dialog-line");
-            var scroll = new ScrollPane(body);
+            scroll = new ScrollPane(body);
             scroll.getStyleClass().add("pcl-dialog-content");
             scroll.setFitToWidth(true);
             scroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);

@@ -10,6 +10,7 @@ import javafx.beans.binding.Bindings;
 import javafx.beans.property.DoubleProperty;
 import javafx.beans.property.SimpleObjectProperty;
 import javafx.beans.value.ObservableBooleanValue;
+import javafx.beans.value.ObservableValue;
 import javafx.geometry.Insets;
 import javafx.scene.Node;
 import javafx.scene.Parent;
@@ -108,10 +109,9 @@ final class UiMotion {
 
     static void installButtons(Node node, ObservableBooleanValue dark) {
         if (node instanceof ToggleButton button) {
-            boolean login = button.getStyleClass().contains("login-pill");
-            if ((login || button.getStyleClass().contains("title-pill"))
+            if (button.getStyleClass().contains("login-pill")
                     && button.getProperties().putIfAbsent(PillMotion.class, true) == null) {
-                new PillMotion(button, login, dark);
+                new PillMotion(button, dark, null);
             }
         } else if (node instanceof Button button && button.getStyleClass().contains("outline-button")
                 && !button.isDisabled()) {
@@ -121,6 +121,14 @@ final class UiMotion {
             installButtons(scroll.getContent(), dark);
         } else if (node instanceof Parent parent) {
             parent.getChildrenUnmodifiable().forEach(child -> installButtons(child, dark));
+        }
+    }
+
+    static void installTitleButtons(Parent navigation, ObservableValue<Color> accent) {
+        for (Node child : navigation.getChildrenUnmodifiable()) {
+            if (child instanceof ToggleButton button && button.getStyleClass().contains("title-pill")) {
+                new PillMotion(button, null, accent);
+            }
         }
     }
 
@@ -183,14 +191,16 @@ final class UiMotion {
         private final ToggleButton button;
         private final boolean login;
         private final ObservableBooleanValue dark;
+        private final ObservableValue<Color> titleAccent;
         private final SimpleObjectProperty<Color> fill = new SimpleObjectProperty<>();
         private final SimpleObjectProperty<Color> text = new SimpleObjectProperty<>();
         private Timeline transition;
 
-        private PillMotion(ToggleButton button, boolean login, ObservableBooleanValue dark) {
+        private PillMotion(ToggleButton button, ObservableBooleanValue dark, ObservableValue<Color> titleAccent) {
             this.button = button;
-            this.login = login;
+            this.login = titleAccent == null;
             this.dark = dark;
+            this.titleAccent = titleAccent;
             refresh(0);
             button.backgroundProperty().bind(Bindings.createObjectBinding(
                     () -> new Background(new BackgroundFill(fill.get(), PILL_RADIUS, Insets.EMPTY)), fill));
@@ -201,6 +211,8 @@ final class UiMotion {
             if (login) {
                 // Observe theme changes only for the permanent login controls.
                 dark.addListener((observable, old, darkMode) -> refresh(120));
+            } else {
+                titleAccent.addListener((observable, old, color) -> refresh(120));
             }
         }
 
@@ -209,7 +221,7 @@ final class UiMotion {
                 transition.stop();
             }
             var foreground = button.isSelected()
-                    ? (login ? Color.WHITE : Color.web("#0562c0"))
+                    ? (login ? Color.WHITE : titleAccent.getValue())
                     : (login ? (dark.get() ? LIGHT_ACCENT : ACCENT) : Color.WHITE);
             var background = background();
             if (millis == 0) {

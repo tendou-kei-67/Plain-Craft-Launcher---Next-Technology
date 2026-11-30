@@ -13,6 +13,15 @@
     -fx-font-size: 13px;
     -ink: #273444;
     -muted: #8b8e94;
+    -disabled-ink: #5c6573;
+    -disabled-field: #e7eaee;
+    -selection-ink: #343d4a;
+    -selection-title: #0b5bcb;
+    -selection-active: #1370f3;
+    -selection-pressed: #d5e6fd;
+    -selection-hover: #e0eafdbb;
+    -selection-idle: #eaf2fe01;
+    -selection-disabled: #bebebe;
     -blue: #087bea;
     -outline: #0663cf;
     -panel: #fdfeff;
@@ -23,6 +32,7 @@
     -pressed: #d6e9fc;
     -title-start: #106ac4;
     -title-center: #1277dd;
+    -title-pill-accent: #0562c0;
     -title-end: #106ac6;
     -extra-base: #1370f3;
     -extra-hover: #4890f5;
@@ -38,7 +48,8 @@
 .launcher:dark {
     -ink: #f5f7fa;
     -muted: #d2d8e0;
-    -disabled-ink: #a9b3c1;
+    -disabled-ink: #b7bec8;
+    -disabled-field: #393d43;
     -blue: #9acbff;
     -outline: #81b5f4;
     -panel: #2e2e2e;
@@ -76,16 +87,25 @@
     -fx-highlight-fill: -pressed;
     -fx-highlight-text-fill: -ink;
 }
-.launcher:dark .button:disabled,
-.launcher:dark .toggle-button:disabled,
-.launcher:dark .label:disabled,
+.launcher .button:disabled,
+.launcher .toggle-button:disabled,
+.launcher .check-box:disabled,
+.launcher .radio-button:disabled,
+.launcher .combo-box-base:disabled,
+.launcher .pcl-slider:disabled,
 .launcher:dark .list-cell:disabled {
     -fx-text-fill: -disabled-ink;
     -fx-opacity: 1;
 }
-.launcher:dark .combo-box-base:disabled,
+.launcher .outline-button:disabled {
+    -fx-border-color: -disabled-ink;
+    -fx-background-color: -disabled-field;
+}
+.launcher .combo-box-base:disabled .arrow { -fx-background-color: -disabled-ink; }
+.launcher .button:disabled .label, .launcher .toggle-button:disabled .label,
+.launcher .combo-box-base:disabled .list-cell { -fx-text-fill: -disabled-ink; }
+.launcher:dark .label:disabled { -fx-text-fill: -disabled-ink; -fx-opacity: 1; }
 .launcher:dark .install-component:disabled { -fx-opacity: 1; }
-.launcher:dark .combo-box-base:disabled .arrow { -fx-background-color: -disabled-ink; }
 .launcher:dark .help-row:disabled .label,
 .launcher:dark .install-component:disabled .label { -fx-text-fill: -muted; }
 .launcher:dark .help-row:disabled .version-row-title,
@@ -409,6 +429,25 @@
     -fx-min-height: 28px;
     -fx-padding: 4px 12px;
 }
+.launcher .pcl-dialog-card.pcl-crash-dialog {
+    -pcl-dialog-accent: #0b5bcb;
+    -fx-background-color: #fbfbfb;
+}
+.launcher .pcl-crash-dialog .pcl-dialog-caption { -fx-text-fill: #5c5c5c; }
+.pcl-crash-dialog .pcl-dialog-button.outline-button {
+    -fx-text-fill: #343d4a;
+    -fx-border-color: #343d4a;
+    -fx-background-color: transparent;
+}
+.pcl-crash-dialog .pcl-dialog-button.accent-button {
+    -fx-text-fill: #0b5bcb;
+    -fx-border-color: #0b5bcb;
+}
+.pcl-crash-dialog .pcl-dialog-button.outline-button:hover {
+    -fx-text-fill: #1370f3;
+    -fx-border-color: #1370f3;
+    -fx-background-color: #e9f3ff;
+}
 .help-search { -fx-min-height: 32px; -fx-padding: 0 10px; }
 .help-search:focused { -fx-border-color: -blue; }
 .pcl-card { -fx-background-color: -card; -fx-background-radius: 5px; }
@@ -474,6 +513,37 @@
 #featureHideCard .pcl-card-body { -fx-padding: 0 15px 15px 25px; }
 .background-settings-body .settings-field-label { -fx-min-width: 109px; }
 .datapack-selection .pcl-card-body { -fx-padding: 8px 12px; }
+.instance-selection-card > .pcl-card-outline { -fx-opacity: 0; }
+.instance-selection-content.pcl-card-body { -fx-padding: 9px 5px 5px; -fx-spacing: 0; }
+.instance-selection-caption {
+    -fx-min-height: 19px;
+    -fx-pref-height: 19px;
+    -fx-max-height: 19px;
+    -fx-text-fill: -selection-title;
+}
+.button.instance-selection-action {
+    -fx-min-height: 27px;
+    -fx-pref-height: 27px;
+    -fx-max-height: 27px;
+    -fx-padding: 0 12px 1px;
+    -fx-graphic-text-gap: 7px;
+    -fx-background-radius: 13.5px;
+    -fx-background-color: -selection-idle;
+    -fx-border-width: 0;
+    -fx-text-fill: -selection-ink;
+}
+.button.instance-selection-action:hover,
+.button.instance-selection-action:focus-visible {
+    -fx-background-color: -selection-hover;
+    -fx-text-fill: -selection-active;
+}
+.button.instance-selection-action:armed { -fx-background-color: -selection-pressed; }
+.launcher .button.instance-selection-action:disabled {
+    -fx-background-color: -selection-idle;
+    -fx-text-fill: -selection-disabled;
+    -fx-opacity: 1;
+    -fx-cursor: default;
+}
 .datapack-row { -fx-padding: 1px 4px; -fx-background-radius: 5px; }
 .datapack-row:hover, .datapack-row:focus-within { -fx-background-color: -hover; }
 .instance-resources-scroll .section-content { -fx-padding: 25px; }
@@ -592,6 +662,7 @@
     -fx-background-color: transparent;
 }
 .pcl-choice { -fx-graphic-text-gap: 6px; -fx-padding: 2px 1px; }
+.launcher .pcl-choice:disabled { -fx-opacity: 1; }
 .pcl-choice:focus-visible { -fx-border-color: -line; }
 .settings-group-title { -fx-font-weight: bold; }
 .help-row {
@@ -845,7 +916,7 @@
     -fx-border-color: white;
     -fx-border-radius: 14px;
 }
-.title-pill:selected:focus-visible { -fx-border-color: #087bea; }
+.title-pill:selected:focus-visible { -fx-border-color: -title-pill-accent; }
 .login-pill:focus-visible, .side-tab:focus-visible, .outline-button:focus-visible, .account-input:focused {
     -fx-border-color: -blue;
 }
@@ -860,9 +931,9 @@
     -fx-background-color: rgba(251,221,221,.50196078);
 }
 .launcher .outline-button.danger-button:disabled {
-    -fx-text-fill: #a6a6a6;
-    -fx-border-color: #a6a6a6;
-    -fx-background-color: rgba(255,255,255,.33333333);
+    -fx-text-fill: -disabled-ink;
+    -fx-border-color: -disabled-ink;
+    -fx-background-color: -disabled-field;
     -fx-opacity: 1;
     -fx-cursor: default;
 }

@@ -78,6 +78,7 @@ final class WindowsMusicPlayer implements AutoCloseable {
             if (resource == null) throw new IOException("缺少 Windows 音乐播放器资源");
             Files.createDirectories(temporary);
             script = Files.createTempFile(temporary, "pcl-nt-music-", ".ps1").toAbsolutePath();
+            script.toFile().deleteOnExit();
             Files.write(script, resource.readAllBytes());
             var builder = new ProcessBuilder(executable().toString(), "-NoProfile", "-NonInteractive", "-WindowStyle",
                     "Hidden", "-File", script.toString()).redirectErrorStream(true);

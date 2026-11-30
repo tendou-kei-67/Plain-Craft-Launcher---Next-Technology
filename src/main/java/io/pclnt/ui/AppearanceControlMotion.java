@@ -27,7 +27,8 @@ import javafx.util.Duration;
 /** Original MyCheckBox/MyRadioBox/MySlider paint and timing, over accessible JavaFX controls. */
 final class AppearanceControlMotion {
     private static final Color INK = Color.rgb(52, 61, 74), SELECTED = Color.rgb(11, 91, 203),
-            ACTIVE = Color.rgb(19, 112, 243), DISABLED = Color.rgb(204, 204, 204),
+            ACTIVE = Color.rgb(19, 112, 243), DISABLED_LIGHT = Color.web("#5c6573"),
+            DISABLED_DARK = Color.web("#b7bec8"),
             HALF_WHITE = Color.rgb(255, 255, 255, .5), OVER = Color.rgb(222, 236, 253, 190.0 / 255),
             SLIDER_IDLE = Color.rgb(122, 168, 225);
 
@@ -75,7 +76,7 @@ final class AppearanceControlMotion {
             Color normal = dark.get() ? Color.web("#f2f2f2") : INK;
             Color active = dark.get() ? Color.web("#aed5ff") : ACTIVE;
             Color chosen = dark.get() ? active : SELECTED;
-            Color disabled = dark.get() ? Color.web("#b7bec8") : DISABLED;
+            Color disabled = dark.get() ? DISABLED_DARK : DISABLED_LIGHT;
             Color surface = dark.get() ? Color.web(control.isArmed() ? "#35597d" : "#222222")
                     : control.isArmed() ? OVER : HALF_WHITE;
             paint.stop();
@@ -157,6 +158,7 @@ final class AppearanceControlMotion {
 
     private static final class PolishedSliderSkin extends SliderSkin {
         private final Canvas canvas = new Canvas();
+        private final javafx.beans.property.BooleanProperty dark;
         private final SimpleDoubleProperty progress;
         private final SimpleDoubleProperty scale = new SimpleDoubleProperty(1);
         private final SimpleObjectProperty<Color> color = new SimpleObjectProperty<>(SLIDER_IDLE);
@@ -166,6 +168,8 @@ final class AppearanceControlMotion {
 
         private PolishedSliderSkin(Slider slider) {
             super(slider);
+            dark = ThemeMode.observeDark(slider);
+            dark.addListener(observable -> recolor());
             progress = new SimpleDoubleProperty(fraction());
             canvas.setMouseTransparent(true);
             getChildren().add(canvas);
@@ -208,7 +212,8 @@ final class AppearanceControlMotion {
             boolean active = slider.isHover() || slider.isPressed();
             paint.stop();
             paint.getKeyFrames().setAll(new KeyFrame(Duration.millis(slider.isDisabled() ? 200 : active ? 40 : 100),
-                    new KeyValue(color, slider.isDisabled() ? DISABLED : active ? ACTIVE : SLIDER_IDLE)));
+                    new KeyValue(color, slider.isDisabled() ? (dark.get() ? DISABLED_DARK : DISABLED_LIGHT)
+                            : active ? ACTIVE : SLIDER_IDLE)));
             paint.play();
         }
 

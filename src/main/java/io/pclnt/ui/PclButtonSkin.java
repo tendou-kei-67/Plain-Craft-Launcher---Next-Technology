@@ -41,7 +41,7 @@ public final class PclButtonSkin extends ButtonSkin {
             iconHoverDisc = null;
         }
         if (icon) UiMotion.installIconPress(button);
-        else if (!styles.contains("pcl-card-toggle")) UiMotion.installPress(button);
+        else if (!styles.contains("pcl-card-toggle") && !styles.contains("instance-selection-action")) UiMotion.installPress(button);
         var background = new PaintMotion<>(button, button.backgroundProperty(), PclButtonSkin::background, icon);
         var border = new PaintMotion<>(button, button.borderProperty(), PclButtonSkin::border, icon);
         var ink = new PaintMotion<>(button, button.textFillProperty(), PclButtonSkin::paint, icon);
@@ -195,8 +195,10 @@ public final class PclButtonSkin extends ButtonSkin {
             paint(start);
             boolean project = button.getStyleClass().contains("resource-project");
             boolean iconText = button.getStyleClass().contains("pcl-icon-text-button");
+            boolean disabledSelectionInk = button.isDisabled() && property.equals(button.textFillProperty())
+                    && button.getStyleClass().contains("instance-selection-action");
             int millis = button instanceof FilterPill ? (selectionChanged ? 120 : button.isHover() ? 90 : 150)
-                    : iconText && button.isArmed() ? 70
+                    : disabledSelectionInk ? 100 : iconText && button.isArmed() ? 70
                     : button.isHover() ? (icon || project ? 120 : 100) : (project ? 180 : icon || iconText ? 150 : 200);
             animation = new Transition() {
                 {

@@ -1,6 +1,7 @@
 package io.pclnt.ui;
 
 import io.pclnt.minecraft.VanillaInstaller.Instance;
+import io.pclnt.minecraft.GameCrashWatch;
 import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
@@ -18,7 +19,7 @@ final class GameLogWindow {
     private GameLogWindow() {}
 
     static void show(Stage owner, Instance instance) {
-        var log = instance.directory().resolve("logs/pcl-nt-launch.log");
+        var log = instance.directory().resolve(GameCrashWatch.OUTPUT);
         var console = new TextArea();
         console.setEditable(false);
         console.setStyle("-fx-font-family: monospace;");

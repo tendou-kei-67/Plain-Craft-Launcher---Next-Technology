@@ -54,17 +54,16 @@ final class InstanceSchematicsPage {
     private final javafx.animation.PauseTransition searchDelay = new javafx.animation.PauseTransition(javafx.util.Duration.millis(350));
     private final VBox rows = new VBox(2);
     private final LinkedHashSet<Entry> selected = new LinkedHashSet<>();
-    private final javafx.scene.control.Label selectedCount = label("", "card-text");
     private final Button selectAll = button("全选", this::selectAll);
     private final SimpleBooleanProperty working = new SimpleBooleanProperty();
     private final SimpleBooleanProperty shift = new SimpleBooleanProperty();
-    private final Button delete = selectionButton("删除", "lucide/trash-2", () -> {
+    private final Button delete = InstanceSelectionBar.action("删除", "lucide/trash-2", () -> {
         boolean permanently = shift.get();
         shift.set(false);
         remove(List.copyOf(selected), permanently);
     });
     private final Button back = button("返回上级", this::back);
-    private final PclCard selectionBar;
+    private final InstanceSelectionBar selectionBar;
     private final Node listView;
     private Path folder;
     private Task<InstanceSchematics.Listing> scan;
@@ -103,22 +102,19 @@ final class InstanceSchematicsPage {
                 sort(sort, "文件大小", Comparator.comparingLong(Entry::bytes).reversed()));
         var header = new HBox(sort);
         header.setAlignment(Pos.CENTER_RIGHT);
-        listView = content(search, PclCard.fixedBody("", actions), PclCard.fixedBody("", new VBox(8, header, rows)));
+        var list = PclCard.fixedBody("", new VBox(8, header, rows));
+        var scroll = content(search, PclCard.fixedBody("", actions), list);
+        var listSurface = new StackPane(scroll);
+        listView = listSurface;
 
         delete.addEventFilter(javafx.scene.input.MouseEvent.MOUSE_PRESSED, event -> shift.set(event.isShiftDown()));
         delete.addEventFilter(KeyEvent.KEY_PRESSED, event -> shift.set(event.isShiftDown()));
-        var buttons = new HBox(8, delete, selectionButton("取消选择", "lucide/x", () -> {
+        var cancel = InstanceSelectionBar.action("取消选择", "lucide/x", () -> {
             selected.clear();
             render();
-        }));
-        buttons.setAlignment(Pos.CENTER);
-        var bar = new VBox(6, selectedCount, buttons);
-        bar.setAlignment(Pos.CENTER);
-        selectionBar = PclCard.fixedBody("", bar);
-        selectionBar.getStyleClass().add("datapack-selection");
-        selectionBar.managedProperty().bind(selectionBar.visibleProperty());
-        view.setBottom(selectionBar);
-        BorderPane.setMargin(selectionBar, new Insets(0, 25, 12, 25));
+        });
+        selectionBar = new InstanceSelectionBar(delete, cancel);
+        selectionBar.overlay(listSurface, list);
         view.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
             if (view.getCenter() == listView && !working.get() && event.isShortcutDown() && event.getCode() == KeyCode.A) {
                 selectAll();
@@ -296,16 +292,8 @@ final class InstanceSchematicsPage {
         return option;
     }
 
-    private static Button selectionButton(String text, String icon, Runnable action) {
-        var control = button(text, action);
-        control.getStyleClass().add("pcl-icon-text-button");
-        PclArtwork.setIcon(control, icon, 15);
-        return control;
-    }
-
     private void updateSelection() {
-        selectedCount.setText("已选择 " + selected.size() + " 个文件");
-        selectionBar.setVisible(!selected.isEmpty());
+        selectionBar.update(selected.size());
         boolean all = !shown.isEmpty() && selected.containsAll(shown);
         selectAll.setText(all ? "取消全选" : "全选");
         selectAll.setDisable(working.get() || shown.isEmpty());

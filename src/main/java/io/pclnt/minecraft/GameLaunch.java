@@ -128,6 +128,13 @@ public final class GameLaunch {
         return supportsQuickPlay(installer.launchVersion(instance).metadata());
     }
 
+    public boolean checksCrashExitCode(Instance instance) throws IOException {
+        var version = installer.launchVersion(instance);
+        String releaseTime = string(version.clientMetadata(), "releaseTime");
+        if (releaseTime.isEmpty()) releaseTime = string(version.metadata(), "releaseTime");
+        return GameCrashWatch.checksExitCode(releaseTime);
+    }
+
     private static boolean supportsQuickPlay(JsonObject metadata) {
         return hasGameArgument(metadata, "--quickPlaySingleplayer");
     }
@@ -336,11 +343,7 @@ public final class GameLaunch {
         fixOptiFineTweaker(command.subList(gameStart, command.size()),metadata);
         if (script != null) {
             // PCL-CE masks online credentials in the exported command line.
-            if (!token.isBlank() && !token.equals(uuid)) {
-                String masked = "F".repeat(token.length());
-                command.replaceAll(argument -> argument.replace(token, masked));
-            }
-            writeScript(script, command, gameDirectory);
+            writeScript(script, maskSession(command, token, uuid), gameDirectory);
             return null;
         }
         Path logs = instance.directory().resolve("logs");
@@ -364,14 +367,27 @@ public final class GameLaunch {
             if (windowMode != 1) throw settingsError;
             System.getLogger(GameLaunch.class.getName()).log(System.Logger.Level.WARNING, "无法更新游戏语言", settingsError);
         }
+        Path reportScript = logs.resolve("pcl-nt-launch." + ("windows".equals(platform()) ? "bat" : "sh"));
+        try {
+            Files.deleteIfExists(reportScript);
+            writeScript(reportScript, maskSession(command, token, uuid), gameDirectory);
+        } catch (IOException error) {
+            System.getLogger(GameLaunch.class.getName()).log(System.Logger.Level.DEBUG, "无法保存错误报告用的启动脚本", error);
+        }
         var process = new ProcessBuilder(command).directory(gameDirectory.toFile()).redirectErrorStream(true)
-                .redirectOutput(logs.resolve("pcl-nt-launch.log").toFile()).start();
+                .redirectOutput(instance.directory().resolve(GameCrashWatch.OUTPUT).toFile()).start();
         GameProcessPriority.apply(process, options.processPriority());
         if ("windows".equals(platform()) && (nativeMaximize || !options.windowTitle().isBlank())) {
             GameWindowTitle.watch(process, options.windowTitle().isBlank() ? null
                     : () -> renderLaunchText(options.windowTitle(), context), nativeMaximize);
         }
         return process;
+    }
+
+    private static List<String> maskSession(List<String> command, String token, String uuid) {
+        if (token.isBlank() || token.equals(uuid)) return command;
+        String masked = "F".repeat(token.length());
+        return command.stream().map(argument -> argument.replace(token, masked)).toList();
     }
 
     private static boolean supportsDebugLogging(JsonObject metadata) {
