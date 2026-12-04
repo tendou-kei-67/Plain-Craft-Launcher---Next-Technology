@@ -116,6 +116,10 @@ final class PclArtwork {
     }
 
     static void setIcon(Labeled control, String name, double size, double slot) {
+        control.setGraphic(icon(control, name, size, slot));
+    }
+
+    static Node icon(Labeled control, String name, double size, double slot) {
         if (name.startsWith("lucide/")) {
             var svg = LUCIDE.computeIfAbsent(name, PclArtwork::readLucide);
             var group = new Group();
@@ -139,12 +143,11 @@ final class PclArtwork {
                 group.getChildren().add(stroke);
             }
             group.getTransforms().add(new Scale(size / 24, size / 24));
-            control.setGraphic(graphic(group, slot, slot));
-            return;
+            return graphic(group, slot, slot);
         }
         var path = path(name, size, size);
         path.fillProperty().bind(control.textFillProperty());
-        control.setGraphic(graphic(new Group(path), slot, slot));
+        return graphic(new Group(path), slot, slot);
     }
 
     private static org.w3c.dom.Element readLucide(String name) {

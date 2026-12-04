@@ -9,6 +9,9 @@ import javafx.scene.control.ButtonBase;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.layout.Region;
 import javafx.scene.shape.Rectangle;
+import javafx.scene.transform.Rotate;
+import javafx.scene.transform.Scale;
+import javafx.scene.transform.Translate;
 import javafx.stage.Stage;
 import javafx.util.Duration;
 
@@ -18,6 +21,9 @@ final class WindowChrome {
 
     private final Stage stage;
     private final Region frame;
+    private final Rotate rotation = new Rotate();
+    private final Translate offset = new Translate();
+    private final Scale scale = new Scale();
     private ParallelTransition motion;
     private boolean closing;
     private Cursor resizing;
@@ -38,6 +44,15 @@ final class WindowChrome {
         clip.setArcWidth(12);
         clip.setArcHeight(12);
         frame.setClip(clip);
+        var centerX = frame.widthProperty().divide(2);
+        var centerY = frame.heightProperty().divide(2);
+        rotation.pivotXProperty().bind(centerX);
+        rotation.pivotYProperty().bind(centerY);
+        scale.pivotXProperty().bind(centerX);
+        scale.pivotYProperty().bind(centerY);
+        scale.yProperty().bind(scale.xProperty());
+        // JavaFX applies this list in reverse. PCL-2 rotates, moves down, then scales about PanBack's center.
+        frame.getTransforms().addAll(scale, offset, rotation);
 
         var scene = stage.getScene();
         scene.addEventFilter(MouseEvent.MOUSE_MOVED, event -> scene.setCursor(edgeAt(event)));
@@ -75,13 +90,13 @@ final class WindowChrome {
 
     void open(Runnable onOpened) {
         frame.setOpacity(0);
-        frame.setTranslateY(60);
-        frame.setRotate(-4);
+        offset.setY(60);
+        rotation.setAngle(-4);
         stage.show();
         motion = new ParallelTransition(
                 UiMotion.track(frame.opacityProperty(), 1, 100, 250, Interpolator.LINEAR),
-                UiMotion.track(frame.translateYProperty(), 0, 100, 600, UiMotion.BACK_WEAK),
-                UiMotion.track(frame.rotateProperty(), 0, 100, 500, UiMotion.BACK_WEAK));
+                UiMotion.track(offset.yProperty(), 0, 100, 600, UiMotion.BACK_WEAK),
+                UiMotion.track(rotation.angleProperty(), 0, 100, 500, UiMotion.BACK_WEAK));
         var opening = new javafx.animation.PauseTransition(Duration.millis(700));
         opening.setOnFinished(event -> { if (stage.isShowing() && !closing) onOpened.run(); });
         opening.play();
@@ -99,15 +114,22 @@ final class WindowChrome {
             return;
         }
         closing = true;
-        motion.stop();
+        if (motion != null) {
+            double opacity = frame.getOpacity();
+            double y = offset.getY();
+            double angle = rotation.getAngle();
+            motion.stop();
+            frame.setOpacity(opacity);
+            offset.setY(y);
+            rotation.setAngle(angle);
+        }
         frame.setMouseTransparent(true);
         motion = new ParallelTransition(
                 new PauseTransition(Duration.millis(230)),
                 UiMotion.track(frame.opacityProperty(), 0, 40, 140, UiMotion.OUT_WEAK),
-                UiMotion.track(frame.scaleXProperty(), 0.88, 0, 180, Interpolator.LINEAR),
-                UiMotion.track(frame.scaleYProperty(), 0.88, 0, 180, Interpolator.LINEAR),
-                UiMotion.track(frame.translateYProperty(), 20, 0, 180, UiMotion.OUT_WEAK),
-                UiMotion.track(frame.rotateProperty(), 0.6, 0, 180, UiMotion.IN_OUT_WEAK));
+                UiMotion.track(scale.xProperty(), 0.88, 0, 180, Interpolator.LINEAR),
+                UiMotion.track(offset.yProperty(), 20, 0, 180, UiMotion.OUT_WEAK),
+                UiMotion.track(rotation.angleProperty(), 0.6, 0, 180, UiMotion.IN_OUT_WEAK));
         motion.setOnFinished(event -> stage.hide());
         motion.play();
     }

@@ -37,7 +37,6 @@ final class FloatingDiscButton extends StackPane {
         button.getStyleClass().add("pcl-action-icon");
         iconName = icon;
         iconSize = 16;
-        PclArtwork.setIcon(button, icon, iconSize, 18);
         button.setId(id);
         button.getStyleClass().add("minecraft-close-float");
         button.getTooltip().setShowDelay(Duration.millis(1000));
@@ -50,8 +49,7 @@ final class FloatingDiscButton extends StackPane {
         button.prefHeightProperty().bind(slotHeight);
         button.maxHeightProperty().bind(slotHeight);
 
-        artwork.getChildren().setAll(button.getGraphic());
-        button.setGraphic(null);
+        artwork.getChildren().setAll(PclArtwork.icon(button, icon, iconSize, 18));
         hoverFill.getStyleClass().add("minecraft-close-hover");
         hoverFill.setOpacity(0);
         disc = new StackPane(hoverFill, artwork);
@@ -95,11 +93,8 @@ final class FloatingDiscButton extends StackPane {
         if (!icon.equals(iconName) || size != iconSize) {
             iconName = icon;
             iconSize = size;
-            PclArtwork.setIcon(button, icon, size, 18);
-            var graphic = button.getGraphic();
-            button.setGraphic(null);
-            artwork.getChildren().setAll(graphic);
-            button.setGraphic(disc);
+            // Changing the glyph must not detach the themed fill and hover layers from the button.
+            artwork.getChildren().setAll(PclArtwork.icon(button, icon, size, 18));
         }
         if (tooltip.equals(button.getAccessibleText())) return;
         button.setAccessibleText(tooltip);

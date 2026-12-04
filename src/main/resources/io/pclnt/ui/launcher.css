@@ -702,20 +702,21 @@
     -fx-padding: 10px 0 0;
     -fx-background-color: transparent;
     -fx-border-color: transparent;
-    -fx-text-fill: -extra-ink;
 }
+.launcher .minecraft-close-float { -fx-text-fill: -extra-ink; }
 .minecraft-close-disc, .minecraft-close-hover { -fx-background-radius: 20px; }
 .minecraft-close-disc {
-    -fx-background-color: -extra-base;
     -fx-effect: dropshadow(gaussian, rgba(0,0,0,.2), 10, 0, 0, 0);
 }
-.minecraft-close-hover { -fx-background-color: -extra-hover; }
+.launcher .minecraft-close-disc { -fx-background-color: -extra-base; }
+.launcher .minecraft-close-hover { -fx-background-color: -extra-hover; }
 .launcher:flat-surface:sky-blue .minecraft-close-disc { -fx-background-color: #00bbff; }
 .launcher:dark:flat-surface:sky-blue .minecraft-close-float { -fx-text-fill: #075477; }
 .launcher:dark:flat-surface .minecraft-close-disc { -fx-background-color: -title-center; }
-.floating-disc-ripple { -fx-background-color: -line; -fx-background-radius: 20px; }
-.minecraft-close-float:disabled .minecraft-close-disc { -fx-background-color: #a6a6a6; }
-.minecraft-close-float:disabled .minecraft-close-hover { -fx-background-color: transparent; }
+.floating-disc-ripple { -fx-background-radius: 20px; }
+.launcher .floating-disc-ripple { -fx-background-color: -line; }
+.launcher .minecraft-close-float:disabled .minecraft-close-disc { -fx-background-color: #a6a6a6; }
+.launcher .minecraft-close-float:disabled .minecraft-close-hover { -fx-background-color: transparent; }
 .task-stats { -fx-min-width: 200px; -fx-pref-width: 200px; -fx-padding: 15px 25px; }
 .task-stat { -fx-font-size: 20px; }
 .task-stat-heading { -fx-font-size: 14px; -fx-text-fill: -outline; }

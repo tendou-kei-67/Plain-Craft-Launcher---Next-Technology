@@ -1,14 +1,14 @@
 # PCL-NT
 
-Plain Craft Launcher - New Technology。项目根目录是独立的 JavaFX 启动器工程，`PCL-2/` 是用于参考的 VB.NET/WPF 源码目录。
+Plain Craft Launcher - New Technology。项目根目录是独立的 JavaFX 制作的Minecraft启动器工程，GUI和功能参考原版Plain Craft Launcher 2启动器以及PCL Community Edition启动器
 
-界面沿用原版 PCL 的蓝色顶栏、左侧启动面板和右侧主题背景。顶栏依次是启动、下载、联机、开服、设置和更多。联机和开服保留空白内容区。
+界面沿用原版 PCL2 的主题和PCL-CE的深色以及对应的天空蓝配色主题（都是偷来的）。联机和开服功能目前任为滚木（Bro还没想好怎么做☠️☠️☠️）。
 
-在「下载 → 原版游戏」选择并安装 Java 版后，可以在「版本选择」切换已安装版本，再回到「启动 → 离线」填写玩家名并启动。游戏文件保存在启动器数据目录下的 `.minecraft`，启动日志位于各版本目录的 `logs/pcl-nt-launch.log`。启动器按 Mojang 元数据查找所需的 Java 主版本。如未找到，可以把对应 Java 的安装根目录填入环境变量，例如 `PCLNT_JAVA_17_HOME`，然后重启启动器。
+该启动器已经做完了原版PCL-2的启动逻辑，游戏也可以正常下载安装启动，支持PCL-CE同款的多账户切换，也支持正版微软登录、离线登录、常见第三方登录等方式启动游戏。默认目录下游戏文件保存在启动器数据目录下的 `.minecraft`，启动日志位于各版本目录的 `logs/pcl-nt-launch.log`。启动器按 Mojang 元数据查找所需的 Java 主版本。如未找到，可以在“版本设置”或者“设置”——“启动”页面中扫描并选择您的Java，然后重启新启动游戏。
 
 「设置 → 启动设置 → 高级选项 → Java 列表」和「版本设置 → 启动选项 → Java」可以直接指定 Java 可执行文件。显式指定的 Java 会被直接用于启动（即使其主版本高于游戏元数据要求，例如用 Java 21 运行 1.20.1），留空时才按版本要求自动匹配；如果指定的路径无效或主版本低于要求，启动时会给出明确的提示。
 
-启动器已内置微软登录的 Client ID，无需额外配置。如需更换为自己的 Azure 应用，可在启动前设置环境变量 `PCLNT_MICROSOFT_CLIENT_ID`（Azure 应用需允许公共客户端设备代码流）。注意：新建的 Azure 应用还需要通过 Mojang 的 [Minecraft Java App ID 审核](https://aka.ms/mce-reviewappid) 才能调用 Minecraft 登录接口；未获批准时 `login_with_xbox` 会返回 HTTP 403 `Invalid app registration`，此时启动器会显示审核提示和链接。如果 403 响应为 `The request is blocked`，则是当前 IP/代理被拦截，请关闭或更换 VPN、加速器节点后重试。
+启动器已内置微软登录的 Client ID，无需额外配置。如需更换为自己的 Azure 应用，可在启动前设置环境变量 `PCLNT_MICROSOFT_CLIENT_ID`（Azure 应用需允许公共客户端设备代码流）。注意：新建的 Azure 应用还需要通过 Mojang 的 [Minecraft Java App ID 审核](https://aka.ms/mce-reviewappid) 才能调用 Minecraft 登录接口；未获批准时 `login_with_xbox` 会返回 HTTP 403 `Invalid app registration`，此时启动器会显示审核提示和链接。如果 403 响应为 `The request is blocked`，则是当前 IP/代理被拦截，请关闭或更换 VPN、加速器节点后重试。（Bro还没来得及在开源代码中删Client ID）
 
 ## 在 IntelliJ IDEA 中打开
 
@@ -42,8 +42,11 @@ IDEA 的 **Package JAR (host)** 配置或 `mvn package` 可以单独构建当前
 ```powershell
 & ./tools/package-multi-platform.ps1 -Platform linux-x64,macos-arm64 -NoSources
 ```
+（这段GPT给我写的，Bro还没学打包多版本🤯🤯🤯）
 
-「更多」默认进入帮助。分类和正文随应用打包，配图直接显示在正文中；来自原版网站的配图需要联网。文档来自 PCL 原版，涉及原版启动器的操作可能与 PCL-NT 不同。保留原版开源版的百宝箱说明。反馈和新功能投票的地址暂时留空，点击只会提示「网址尚未配置」；之后可在 `MorePage.java` 中分别填写 `FEEDBACK_URL` 和 `VOTE_URL`。
+## 更多&个性化
+
+「更多」默认进入帮助。分类和正文随应用打包，配图直接显示在正文中；来自原版网站的配图需要联网。文档来自 PCL 原版，涉及原版启动器的操作可能与 PCL-NT 不同。保留原版开源版的百宝箱说明。反馈和新功能投票的地址暂时留空，点击只会提示「网址尚未配置」；之后可在 `MorePage.java` 中分别填写 `FEEDBACK_URL` 和 `VOTE_URL`。（Bro还没想好怎么填）
 
 「设置 → 个性化」可以更改窗口不透明度、主题、启动图标、背景、标题栏和自定义主页，也可以隐藏页面入口。按 **F12** 暂时恢复隐藏的入口。设置保存在用户目录的 `.pcl-nt/appearance.properties`。将图片或 H.264 编码的 MP4 / M4V 视频放入 `.pcl-nt/Pictures/`，点击「刷新背景内容」随机加载。视频静音循环，默认在游戏运行时暂停。
 
@@ -64,11 +67,21 @@ IDEA 的 **Package JAR (host)** 配置或 `mvn package` 可以单独构建当前
 | `src/main/java/io/pclnt/ui/WindowChrome.java` | 窗口开合、拖动和调整大小 |
 | `src/main/java/io/pclnt/ui/ViewTransition.java`、`UiMotion.java` | 页面淡入滑动和控件按压动画 |
 
-原版启动器由龙腾猫跃开发，界面使用原版内置的 PCL English 字体、窗口图标、XAML 图形和 Minecraft Steve 预览皮肤。参考源码和使用指南见 [Plain Craft Launcher](https://github.com/Meloong-Git/PCL)。
+*以上列表来自GTP总结*
 
-「更多」图标来自原版 `PageOtherLeft.xaml`，离线帮助来自 PCL 帮助库作者和贡献者编写的 `Resources/Help.zip`。如果本地有 `PCL-2/` 参考源码，可用 `powershell -ExecutionPolicy Bypass -File .\tools\import-more-assets.ps1` 更新这些资源。查看参考源码目录的 `LICENCE` 了解原版使用指南。
+原版启动器由龙腾猫跃开发，界面使用原版里偷到的的 PCL English 字体*（GPT找到的，我甚至不知道他用在哪了☠️☠️☠️）*、窗口图标、XAML 图形和 Minecraft Steve 预览皮肤。参考源码和使用指南见 [Plain Craft Launcher](https://github.com/Meloong-Git/PCL)。
 
-QQ交流群/反馈群/内测群：1041410415
+「更多」图标来自原版 `PageOtherLeft.xaml`，离线帮助来自 PCL 帮助库作者和贡献者编写的 `Resources/Help.zip`。如果本地有 `PCL-2/` 参考源码，可用 `powershell -ExecutionPolicy Bypass -File .\tools\import-more-assets.ps1` 更新这些资源。查看参考源码目录的 `LICENCE` 了解原版使用指南。*（回头Bro还得再写一份给PCl-NT换上，暂时先用PCL-2内置的顶一下）*
+
+### 提示
+1.该启动器下载社区资源目前只支持Modrinth，CurseForge的API我准备Beta版快出的时候申请。  
+2.无法联机和开服功能（预计Beta版前加上，目前还未系统性开发）。  
+3.主页预设有部分预设无法在本启动器使用。（因为部分主页预设会拒绝PCL-NT的连接请求）  
+4.无法使用“主题”功能，因为我还没想好怎么实现。  
+5.无法实现联网功能。（等我把服务器和网站调试完再整这些吧）
+
+## 联系与赞助
+QQ交流群/反馈群/内测群：1041410415  
 _预计开发个官网，目前还属于新建文件夹阶段_
 
 ### 赞助（爱发电）：https://ifdian.net/a/shittimchest
