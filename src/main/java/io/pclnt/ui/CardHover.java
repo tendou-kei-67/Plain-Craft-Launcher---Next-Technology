@@ -16,18 +16,22 @@ final class CardHover {
     private CardHover() {}
 
     static void install(Pane card, Label title) {
-        install(card, title, true);
+        install(card, title, true, 5);
+    }
+
+    static void installRounded(Pane card, Label title, double radius) {
+        install(card, title, true, radius);
     }
 
     static void installOutline(Pane card) {
-        install(card, null, false);
+        install(card, null, false, 5);
     }
 
-    private static void install(Pane card, Label title, boolean hoverTint) {
+    private static void install(Pane card, Label title, boolean hoverTint, double radius) {
         var base = ThemeMode.CardColors.of(null);
         // Account controls already sit on the sidebar's blurred backdrop.
-        MaterialBackdrop.install(card, 5, hoverTint);
-        var tint = hoverTint ? installTint(card) : null;
+        MaterialBackdrop.install(card, radius, hoverTint);
+        var tint = hoverTint ? installTint(card, radius) : null;
         var outline = new Rectangle();
         outline.getStyleClass().add("pcl-card-outline");
         outline.setManaged(false);
@@ -38,8 +42,8 @@ final class CardHover {
         outline.setStroke(base.ink().deriveColor(0, 1, 1, .07));
         outline.widthProperty().bind(card.widthProperty());
         outline.heightProperty().bind(card.heightProperty());
-        outline.setArcWidth(10);
-        outline.setArcHeight(10);
+        outline.setArcWidth(radius * 2);
+        outline.setArcHeight(radius * 2);
         card.getChildren().add(outline);
         var shadow = new DropShadow(3, base.ink().deriveColor(0, 1, 1, .07));
         shadow.setOffsetY(1);
@@ -96,15 +100,15 @@ final class CardHover {
         card.hoverProperty().addListener(ignored -> update.run());
     }
 
-    private static Rectangle installTint(Pane card) {
+    private static Rectangle installTint(Pane card, double radius) {
         var tint = new Rectangle();
         tint.getStyleClass().add("pcl-card-tint");
         tint.setManaged(false);
         tint.setMouseTransparent(true);
         tint.widthProperty().bind(card.widthProperty());
         tint.heightProperty().bind(card.heightProperty());
-        tint.setArcWidth(10);
-        tint.setArcHeight(10);
+        tint.setArcWidth(radius * 2);
+        tint.setArcHeight(radius * 2);
         tint.setOpacity(0);
         card.getChildren().add(1, tint);
         return tint;

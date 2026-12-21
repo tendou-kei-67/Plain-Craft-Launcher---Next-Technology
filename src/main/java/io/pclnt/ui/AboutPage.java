@@ -39,7 +39,7 @@ final class AboutPage {
                                 link("打开百科", "https://www.mcmod.cn", links)),
                         credit("z0z0r4", "提供 MCIM 社区资源镜像源和帮助库图床", "z0z0r4.png",
                                 link("MCIM 主页", "https://github.com/mcmod-info-mirror", links)),
-                        credit("EasyTier", "为原版的 PCL2启动器 提供联机模块", "EasyTier.png",
+                        credit("EasyTier", "提供独立的联机模块（LGPL-3.0）", "EasyTier.png",
                                 link("GitHub 页面", "https://github.com/EasyTier/EasyTier", links)),
                         credit("00ll00", "提供 Java Launch Wrapper 和服务支持", "00ll00.png"),
                         credit("Patrick", "设计并制作了 PCL启动器的图标 本版本启动器是在原版的图标基础上进行了修改", "Patrick.png"),

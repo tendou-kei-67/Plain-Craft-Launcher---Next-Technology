@@ -65,7 +65,7 @@ public final class LauncherController {
     @FXML private Label versionCaption;
     @FXML private HBox versionButtons;
 
-    private enum Page { LAUNCH, DOWNLOAD, TASKS, MULTIPLAYER, SERVER, TOOLS, SETTINGS, MORE, HELP_DETAIL, INSTANCES, INSTANCE_SETTINGS }
+    private enum Page { LAUNCH, DOWNLOAD, TASKS, MULTIPLAYER, SERVER, SERVER_DETAIL, TOOLS, SETTINGS, MORE, HELP_DETAIL, INSTANCES, INSTANCE_SETTINGS }
 
     private ViewTransition pages;
     private WindowChrome window;
@@ -85,6 +85,8 @@ public final class LauncherController {
     private CustomHome customHome;
     private Node settingsView;
     private SettingsPage settingsPage;
+    private MultiplayerPage multiplayer;
+    private LocalServerPage localServers;
     private BackgroundMusic music;
     private Node moreView;
     private ToolboxPage toolbox;
@@ -97,9 +99,12 @@ public final class LauncherController {
     private ResourceFavorites resourceFavorites;
     private AccountPane accounts;
     private VanillaInstaller.Instance selectedInstance;
-    private boolean gameRunning;
     private final SimpleBooleanProperty gameProcessActive = new SimpleBooleanProperty();
-    private LaunchAttempt launchAttempt;
+    private LaunchAttempt pendingLaunch;
+    private final List<LaunchAttempt> runningGames = new ArrayList<>();
+    private int hiddenLaunchVisibility;
+    private boolean gameInterrupted;
+    private boolean closingGames;
     private boolean repairing;
     private boolean writingResource;
     private int communityTransfers;
@@ -114,6 +119,7 @@ public final class LauncherController {
         themeMode = new ThemeMode(appearanceOptions, frame, darkTheme);
         UiMotion.installTitleButtons(titleNavigation, themeMode.titleAccentProperty());
         notifications = new Notifications(frame, notificationButton);
+        multiplayer = new MultiplayerPage(frame, appearanceOptions, notifications);
         music = new BackgroundMusic(appearanceOptions, notifications);
         tasks = new TaskMonitor(appearanceOptions);
         updateDownloadRate();
@@ -128,7 +134,8 @@ public final class LauncherController {
         appearance = new WindowAppearance(appearanceOptions, brand, titleNavigation, frame, pageHost, notifications);
         var profiles = new PlayerProfiles(appearanceOptions.directory, appearanceOptions.offlineNames.get(), notifications);
         accounts = new AccountPane(new ViewTransition(loginHost, ViewTransition.Type.LOGIN), profiles, appearanceOptions, notifications,
-                this::updateLaunchButtons, address -> links.showDocument(address.toASCIIString()), () -> gameRunning);
+                this::updateLaunchButtons, address -> links.showDocument(address.toASCIIString()), this::gamesInProgress,
+                new io.pclnt.minecraft.OfficialSkin(minecraftClient));
         accounts.show();
         UiMotion.installButtons(frame, darkTheme);
         UiMotion.installButtons(launchPane, darkTheme);
@@ -269,14 +276,17 @@ public final class LauncherController {
     public void showWindow(Stage stage, HostServices links) {
         this.links = links;
         stage.focusedProperty().addListener((obs, old, focused) -> {
-            if (focused) checkResourceClipboard();
+            if (focused) {
+                if (multiplayerTab.isVisible() && multiplayer != null && multiplayer.checkClipboard(this::showMultiplayer)) return;
+                checkResourceClipboard();
+            }
         });
         detailTitle = new DetailTitle(titleBar, brand, titleNavigation);
         themeMode.watch(stage);
         appearance.watch(stage);
         bedrockSession.watch(stage);
-        stage.addEventFilter(javafx.stage.WindowEvent.WINDOW_CLOSE_REQUEST, event -> cancelPendingLaunch());
-        customHome = new CustomHome(appearanceOptions, launchPane, links);
+        var homeHelp = new HelpPage(links, this::showHelpDetail, this::showLaunch);
+        customHome = new CustomHome(appearanceOptions, launchPane, links, homeHelp::homeRow);
         var root = (StackPane) stage.getScene().getRoot();
         var floating = tasks.floating(this::showTasks, taskPageOpen);
         var canReturnToTop = new javafx.beans.property.SimpleBooleanProperty();
@@ -336,9 +346,13 @@ public final class LauncherController {
         }
         customHome.show();
         window = new WindowChrome(stage, frame, titleBar);
+        stage.setOnCloseRequest(event -> {
+            event.consume();
+            close();
+        });
         stage.setResizable(!appearanceOptions.lockWindowSize.get());
         appearanceOptions.lockWindowSize.addListener((observable, old, locked) -> stage.setResizable(!locked));
-        accounts.refreshStartupAvatar(new io.pclnt.minecraft.OfficialSkin(minecraftClient));
+        accounts.refreshStartupAvatar();
         window.open(accounts::startupComplete);
         music.refresh(false);
         if (appearanceOptions.startupLogo.get()) {
@@ -355,6 +369,8 @@ public final class LauncherController {
     }
 
     public void dispose() {
+        if (localServers != null) localServers.dispose();
+        if (multiplayer != null) multiplayer.stop();
         if (music != null) music.close();
         appearanceOptions.flush();
     }
@@ -558,12 +574,30 @@ public final class LauncherController {
 
     @FXML
     private void showMultiplayer() {
-        select(Page.MULTIPLAYER, multiplayerTab, new Region());
+        select(Page.MULTIPLAYER, multiplayerTab, multiplayer.view());
     }
 
     @FXML
     private void showServers() {
-        select(Page.SERVER, serverTab, new Region());
+        try {
+            if (localServers == null)
+                localServers = new LocalServerPage(appearanceOptions.directory, notifications, this::showServerDetail);
+            select(Page.SERVER, serverTab, localServers.view());
+        } catch (IOException e) {
+            notifications.post("开服页面加载失败：" + VanillaDownloadPage.message(e), Notifications.Kind.ERROR);
+        }
+    }
+
+    private void showServerDetail(io.pclnt.minecraft.LocalServers.Server server) {
+        try {
+            java.util.function.Consumer<String> title = name -> detailTitle.show("服务器详情 - " + name, this::showServers);
+            Node detail = localServers.detail(server,title);
+            detail.setUserData(server);
+            select(Page.SERVER_DETAIL, serverTab, detail);
+            title.accept(localServers.data(server).name());
+        } catch (IOException e) {
+            notifications.post("服务器详情加载失败：" + VanillaDownloadPage.message(e), Notifications.Kind.ERROR);
+        }
     }
 
     @FXML
@@ -653,12 +687,10 @@ public final class LauncherController {
     }
 
     private void testInstance(VanillaInstaller.Instance instance) {
-        if (!canStartInstanceAction()) return;
-        showLaunch();
         playProfile(instance, null, true);
     }
 
-    private boolean canStartInstanceAction() {
+    private boolean canExportInstanceScript() {
         if (instanceBusy()) {
             notifications.post("请等待当前游戏、安装或补全任务结束。", Notifications.Kind.INFO);
             return false;
@@ -671,7 +703,7 @@ public final class LauncherController {
     }
 
     private void exportInstanceScript(VanillaInstaller.Instance instance) {
-        if (!canStartInstanceAction()) return;
+        if (!canExportInstanceScript()) return;
         var profile = accounts.selected();
         var picker = new javafx.stage.FileChooser();
         boolean windows = com.sun.jna.Platform.isWindows();
@@ -680,7 +712,7 @@ public final class LauncherController {
         picker.setInitialFileName("启动 " + instance.id() + extension);
         picker.getExtensionFilters().add(new javafx.stage.FileChooser.ExtensionFilter(windows ? "批处理文件" : "Shell 脚本", "*" + extension));
         var file = picker.showSaveDialog(frame.getScene().getWindow());
-        if (file == null || !canStartInstanceAction() || !profile.equals(accounts.selected())) return;
+        if (file == null || !canExportInstanceScript() || !profile.equals(accounts.selected())) return;
         var launchOptions = resolveInstanceOptions(appearanceOptions.instanceLaunchSettings(instance.id()));
         var launcher = gameLaunch;
         var microsoft = accounts.microsoftSession(profile);
@@ -747,16 +779,22 @@ public final class LauncherController {
     }
 
     private boolean instanceBusy() {
-        return repairing || gameRunning || writingResource || communityTransfers > 0 || vanillaDownloads.isInstalling();
+        return gamesInProgress() || repairing || writingResource || communityTransfers > 0 || vanillaDownloads.isInstalling();
+    }
+
+    private boolean gamesInProgress() {
+        return pendingLaunch != null || !runningGames.isEmpty();
     }
 
     private String cleanupUnavailableMessage() {
-        if (gameRunning) return "请先关闭所有运行中的游戏……";
+        if (hostingServers()) return "请先停止运行中的本地服务器。";
+        if (gamesInProgress()) return "请先关闭所有运行中的游戏……";
         if (instanceBusy() || tasks.isBusy()) return "请在所有下载任务完成后再来清理吧……";
         return "";
     }
 
     private void restartAfterCleanup() {
+        if (multiplayer != null && !multiplayer.tryExit(true)) return;
         try {
             appearanceOptions.flush();
             var java = Path.of(System.getProperty("java.home"), "bin",
@@ -841,8 +879,7 @@ public final class LauncherController {
         String caption = selectedInstance == null ? "尚未选择版本" : selectedInstance.id();
         versionCaption.setText(caption);
         playButton.setAccessibleText("启动游戏，" + caption);
-        var profile = accounts.selected();
-        playButton.setDisable(selectedInstance == null || !accounts.canLaunch(profile) || gameRunning || repairing || writingResource);
+        playButton.setDisable(launchBlockReason(selectedInstance, false) != null);
         versionSettingsButton.setDisable(selectedInstance == null);
     }
 
@@ -852,15 +889,6 @@ public final class LauncherController {
     }
 
     private void playWorld(VanillaInstaller.Instance instance, String world) {
-        if (instanceBusy()) {
-            notifications.post("请等待当前游戏、安装或补全任务结束。", Notifications.Kind.INFO);
-            return;
-        }
-        showLaunch();
-        if (!accounts.canLaunch(accounts.selected())) {
-            notifications.post("请先选择可用于启动的账户。", Notifications.Kind.INFO);
-            return;
-        }
         playProfile(instance, world);
     }
 
@@ -869,16 +897,13 @@ public final class LauncherController {
     }
 
     private void playServer(VanillaInstaller.Instance instance, io.pclnt.minecraft.InstanceServers.Server server) {
-        if (!canStartInstanceAction()) return;
         try {
             io.pclnt.minecraft.MinecraftServerStatus.address(server.address());
         } catch (IOException invalid) {
             notifications.post(VanillaDownloadPage.message(invalid), Notifications.Kind.ERROR);
             return;
         }
-        showLaunch();
-        notifications.post("正在连接到服务器 " + server.name() + "...", Notifications.Kind.INFO);
-        playProfile(instance, null, server.address(), false);
+        playProfile(instance, null, server, false);
     }
 
     private io.pclnt.minecraft.LaunchOptions resolveInstanceOptions(AppearanceOptions.InstanceLaunchSettings instanceSettings) {
@@ -902,11 +927,29 @@ public final class LauncherController {
         playProfile(instance, world, null, test);
     }
 
-    private void playProfile(VanillaInstaller.Instance instance, String world, String server, boolean test) {
-        var profile = accounts.selected();
-        if (instance == null || gameRunning || repairing || writingResource || !accounts.canLaunch(profile)) {
+    private String launchBlockReason(VanillaInstaller.Instance instance, boolean fromInstanceSettings) {
+        if (instance == null) return "请先选择游戏实例。";
+        if (closingGames) return "正在关闭 Minecraft，请稍候。";
+        if (pendingLaunch != null) return "已有游戏正在启动中！";
+        // Each instance has a single launcher log and native library directory.
+        if (runningGames.stream().anyMatch(game -> game.instance.directory().equals(instance.directory()))) {
+            return "此实例正在运行，请选择其他实例。";
+        }
+        if (repairing || writingResource || fromInstanceSettings && (communityTransfers > 0 || vanillaDownloads.isInstalling())) {
+            return "请等待当前安装或补全任务结束。";
+        }
+        if (!accounts.canLaunch(accounts.selected())) return "请先选择可用于启动的账户。";
+        return null;
+    }
+
+    private void playProfile(VanillaInstaller.Instance instance, String world,
+                             io.pclnt.minecraft.InstanceServers.Server server, boolean test) {
+        String blocked = launchBlockReason(instance, test || world != null || server != null);
+        if (blocked != null) {
+            notifications.post(blocked, Notifications.Kind.INFO);
             return;
         }
+        var profile = accounts.selected();
         var session = accounts.session(profile);
         var microsoftSession = accounts.microsoftSession(profile);
         var instanceSettings = appearanceOptions.instanceLaunchSettings(instance.id());
@@ -914,7 +957,9 @@ public final class LauncherController {
             notifications.post("当前档案不符合该实例要求的验证方式，请切换档案后重试。", Notifications.Kind.ERROR);
             return;
         }
-        String targetServer = server != null ? server : world == null && !instanceSettings.server().autoJoin().get().isBlank()
+        if (page != Page.LAUNCH) showLaunch();
+        if (server != null) notifications.post("正在连接到服务器 " + server.name() + "...", Notifications.Kind.INFO);
+        String targetServer = server != null ? server.address() : world == null && !instanceSettings.server().autoJoin().get().isBlank()
                 ? instanceSettings.server().autoJoin().get() : null;
         var launcher = gameLaunch;
         var launchedRoot = vanillaInstaller.root();
@@ -924,7 +969,7 @@ public final class LauncherController {
         int visibility = test ? 1 : appearanceOptions.launchVisibility.get();
         var stage = (Stage) frame.getScene().getWindow();
         var attempt = new LaunchAttempt(launchedRoot, gameDirectory, instance);
-        launchAttempt = attempt;
+        pendingLaunch = attempt;
         var task = new Task<Process>() {
             private io.pclnt.minecraft.Yggdrasil.Session validated;
             private io.pclnt.minecraft.MicrosoftLogin.Session validatedMicrosoft;
@@ -932,7 +977,7 @@ public final class LauncherController {
             @Override protected Process call() throws Exception {
                 attempt.checkCancelled();
                 updateProgress(1, 5);
-                updateMessage(optimizeMemory ? "正在优化内存……" : "正在准备启动……");
+                updateMessage(optimizeMemory ? "优化内存" : "初始化");
                 if (optimizeMemory) {
                     try {
                         WindowsMemory.optimize();
@@ -943,7 +988,7 @@ public final class LauncherController {
                 }
                 attempt.checkCancelled();
                 updateProgress(2, 5);
-                updateMessage("正在验证账户……");
+                updateMessage("登录");
                 Process process;
                 if (microsoftSession != null) {
                     validatedMicrosoft = accounts.microsoft().forLaunch(microsoftSession);
@@ -962,7 +1007,7 @@ public final class LauncherController {
                 }
                 attempt.process = process;
                 javafx.application.Platform.runLater(() -> {
-                    if (launchAttempt != attempt || attempt.cancelled || !process.isAlive()) return;
+                    if (pendingLaunch != attempt || attempt.cancelled || !process.isAlive()) return;
                     gameProcessActive.set(true);
                     if (test) GameLogWindow.show(stage, instance);
                 });
@@ -984,7 +1029,7 @@ public final class LauncherController {
             private void prepareGame() throws InterruptedException {
                 attempt.checkCancelled();
                 updateProgress(3, 5);
-                updateMessage("正在准备游戏文件并创建进程……");
+                updateMessage("准备游戏文件");
             }
 
             private GameCrashWatch.State waitForGame(Process process, GameCrashWatch watcher) throws IOException, InterruptedException {
@@ -1025,22 +1070,12 @@ public final class LauncherController {
                 if (validatedMicrosoft != null) accounts.microsoftSession(profile, validatedMicrosoft);
             }
         };
-        gameRunning = true;
-        var loading = new PclLoading(instance.id());
-        var stageLabel = label("正在准备启动……", "card-text");
-        stageLabel.textProperty().bind(task.messageProperty());
-        var loginMethod = label("登录方式  " + (microsoftSession != null ? "正版登录"
-                : session != null ? "第三方登录" : "离线登录"), "version-caption");
-        var progressText = label("等待启动", "version-caption");
-        var launchProgress = new LaunchProgress(task.progressProperty());
-        progressText.textProperty().bind(Bindings.createStringBinding(() -> task.getProgress() < 0 ? "等待启动"
-                : String.format(java.util.Locale.ROOT, "启动进度  %.0f%%", task.getProgress() * 100), task.progressProperty()));
-        var launching = new VBox(9, loading, label("正在启动游戏", "card-title"), loginMethod, stageLabel,
-                launchProgress, progressText);
-        if (appearanceOptions.showLaunchingHint.get()) LaunchProgress.trivia().ifPresent(launching.getChildren()::add);
-        launching.setAlignment(Pos.CENTER);
-        launching.getStyleClass().add("launch-loading");
+        var loginMethod = microsoftSession != null ? "正版登录" : session != null ? "Authlib-Injector" : "离线登录";
+        var launching = new LaunchProgress(instance.id(), loginMethod, task.messageProperty(),
+                task.progressProperty(), appearanceOptions.showLaunchingHint.get());
         launching.setOpacity(0);
+        launching.setScaleX(.8);
+        launching.setScaleY(.8);
         launchSidebar.setCenter(launching);
         var launchActions = launchSidebar.getBottom();
         var cancel = VanillaDownloadPage.button("取消", () -> attempt.cancel.run());
@@ -1050,7 +1085,9 @@ public final class LauncherController {
         var cancelArea = new VBox(cancel);
         cancelArea.setPadding(new javafx.geometry.Insets(0, 20, 20, 20));
         launchSidebar.setBottom(cancelArea);
-        UiMotion.track(launching.opacityProperty(), 1, 0, 180, UiMotion.OUT_WEAK).play();
+        UiMotion.track(launching.opacityProperty(), 1, 100, 150, javafx.animation.Interpolator.LINEAR).play();
+        UiMotion.track(launching.scaleXProperty(), 1, 100, 500, UiMotion.BACK_WEAK).play();
+        UiMotion.track(launching.scaleYProperty(), 1, 100, 500, UiMotion.BACK_WEAK).play();
         updateLaunchButtons();
         if (optimizeMemory) {
             notifications.post("正在进行内存优化……", Notifications.Kind.INFO);
@@ -1065,23 +1102,23 @@ public final class LauncherController {
                 });
                 return;
             }
-            launchSidebar.setCenter(loginHost);
-            launchSidebar.setBottom(launchActions);
+            runningGames.add(attempt);
+            finishStartup(launchActions);
             if (attempt.state != State.RUNNING || !process.isAlive()) {
-                watchGame(attempt, stage, visibility, false);
+                watchGame(attempt);
                 return;
             }
-            attempt.ready = true;
             appearance.setGaming(true);
             music.gameStarted();
             appearanceOptions.recordLaunch(launchedRoot, instance.id());
             notifications.post("已启动 Minecraft " + instance.id(), Notifications.Kind.SUCCESS);
-            if (visibility == 0) {
+            if (visibility == 0 && !hostingServers() && (multiplayer == null || !multiplayer.active())) {
                 closeCrashWatcher(attempt);
                 close();
                 return;
             }
             if (visibility == 2 || visibility == 3) {
+                hiddenLaunchVisibility = visibility;
                 // Keep the toolkit alive while the only launcher window is hidden.
                 javafx.application.Platform.setImplicitExit(false);
                 appearanceOptions.flush();
@@ -1089,13 +1126,13 @@ public final class LauncherController {
             } else if (visibility == 4) {
                 minimize();
             }
-            watchGame(attempt, stage, visibility, true);
+            watchGame(attempt);
         });
         task.setOnFailed(event -> {
             if (task.getException() instanceof GameCrashDuringLaunch) {
-                launchSidebar.setCenter(loginHost);
-                launchSidebar.setBottom(launchActions);
-                watchGame(attempt, stage, visibility, false);
+                runningGames.add(attempt);
+                finishStartup(launchActions);
+                watchGame(attempt);
             } else {
                 finishLaunchFailure(attempt, launchActions, task.getException());
             }
@@ -1123,7 +1160,6 @@ public final class LauncherController {
         private State state;
         private io.pclnt.minecraft.MicrosoftLogin.Session microsoft;
         private io.pclnt.minecraft.Yggdrasil.Session thirdParty;
-        private boolean ready;
         private Runnable cancel;
 
         private LaunchAttempt(Path root, Path gameDirectory, VanillaInstaller.Instance instance) {
@@ -1137,7 +1173,7 @@ public final class LauncherController {
         }
     }
 
-    private void watchGame(LaunchAttempt attempt, Stage stage, int visibility, boolean started) {
+    private void watchGame(LaunchAttempt attempt) {
         Thread.startVirtualThread(() -> {
             Process process = attempt.process;
             try (var watcher = attempt.watcher) {
@@ -1164,19 +1200,7 @@ public final class LauncherController {
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
             }
-            javafx.application.Platform.runLater(() -> {
-                finishGame(attempt);
-                if (!started || window.closing()) return;
-                if (visibility == 2 && !attempt.crashed && !attempt.closeRequested) {
-                    javafx.application.Platform.exit();
-                    return;
-                }
-                if (visibility == 2 || visibility == 3) {
-                    stage.show();
-                    javafx.application.Platform.setImplicitExit(true);
-                }
-                if (attempt.closeRequested) notifications.post("已关闭运行中的 Minecraft！", Notifications.Kind.SUCCESS);
-            });
+            javafx.application.Platform.runLater(() -> finishGame(attempt));
         });
     }
 
@@ -1190,42 +1214,77 @@ public final class LauncherController {
     }
 
     private void finishLaunchFailure(LaunchAttempt attempt, Node launchActions, Throwable failure) {
-        launchSidebar.setCenter(loginHost);
-        launchSidebar.setBottom(launchActions);
-        finishGame(attempt);
-        if (attempt.cancelled) {
-            notifications.post(attempt.closeRequested ? "已关闭运行中的 Minecraft！" : "已取消启动 Minecraft",
-                    attempt.closeRequested ? Notifications.Kind.SUCCESS : Notifications.Kind.INFO);
-        } else {
+        gameInterrupted = true;
+        finishStartup(launchActions);
+        if (attempt.cancelled && !attempt.closeRequested) {
+            notifications.post("已取消启动 Minecraft", Notifications.Kind.INFO);
+        } else if (!attempt.cancelled) {
             notifications.post("启动失败：" + VanillaDownloadPage.message(failure), Notifications.Kind.ERROR);
         }
     }
 
+    private void finishStartup(Node launchActions) {
+        pendingLaunch = null;
+        launchSidebar.setCenter(loginHost);
+        launchSidebar.setBottom(launchActions);
+        refreshGameState();
+    }
+
     private void finishGame(LaunchAttempt attempt) {
-        if (launchAttempt != attempt) return;
-        launchAttempt = null;
-        gameRunning = false;
-        gameProcessActive.set(false);
-        appearance.setGaming(false);
-        music.gameEnded();
+        runningGames.remove(attempt);
+        gameInterrupted |= attempt.crashed || attempt.cancelled || attempt.closeRequested;
+        refreshGameState();
+    }
+
+    private void refreshGameState() {
+        gameProcessActive.set((pendingLaunch != null && pendingLaunch.process != null && pendingLaunch.process.isAlive())
+                || runningGames.stream().anyMatch(game -> game.process.isAlive()));
+        if (!gamesInProgress()) finishGameSession();
         updateLaunchButtons();
     }
 
-    private void closeMinecraft() {
-        var attempt = launchAttempt;
-        if (attempt == null || attempt.closeRequested || attempt.process == null || !attempt.process.isAlive()) return;
-        attempt.closeRequested = true;
-        if (!attempt.ready && !attempt.crashed && attempt.state == null) {
-            attempt.cancel.run();
+    private void finishGameSession() {
+        appearance.setGaming(false);
+        music.gameEnded();
+        int visibility = hiddenLaunchVisibility;
+        boolean interrupted = gameInterrupted;
+        boolean closedGames = closingGames;
+        hiddenLaunchVisibility = 0;
+        gameInterrupted = false;
+        closingGames = false;
+        if (window.closing()) return;
+        if (visibility == 2 && !interrupted && !hostingServers()) {
+            javafx.application.Platform.exit();
             return;
         }
-        Thread.startVirtualThread(() -> {
-            stopMinecraft(attempt.process);
-            if (attempt.process.isAlive()) javafx.application.Platform.runLater(() -> {
-                attempt.closeRequested = false;
-                notifications.post("无法关闭 Minecraft 进程", Notifications.Kind.ERROR);
+        if (visibility == 2 || visibility == 3) {
+            ((Stage) frame.getScene().getWindow()).show();
+            javafx.application.Platform.setImplicitExit(true);
+        }
+        if (closedGames) notifications.post("已关闭运行中的 Minecraft！", Notifications.Kind.SUCCESS);
+    }
+
+    private void closeMinecraft() {
+        if (closingGames || !gameProcessActive.get()) return;
+        closingGames = true;
+        if (pendingLaunch != null) {
+            pendingLaunch.closeRequested = true;
+            cancelPendingLaunch();
+        }
+        updateLaunchButtons();
+        for (var game : runningGames) {
+            if (game.closeRequested || !game.process.isAlive()) continue;
+            game.closeRequested = true;
+            Thread.startVirtualThread(() -> {
+                stopMinecraft(game.process);
+                if (game.process.isAlive()) javafx.application.Platform.runLater(() -> {
+                    game.closeRequested = false;
+                    closingGames = false;
+                    updateLaunchButtons();
+                    notifications.post("无法关闭 Minecraft 进程：" + game.instance.id(), Notifications.Kind.ERROR);
+                });
             });
-        });
+        }
     }
 
     private static void stopMinecraft(Process process) {
@@ -1245,15 +1304,21 @@ public final class LauncherController {
         window.minimize();
     }
 
+    private boolean hostingServers() {
+        return localServers != null && localServers.active();
+    }
+
     @FXML
     private void close() {
+        if (hostingServers() && !PclDialogs.confirm(frame, "关闭启动器",
+                "退出时会向由本启动器启动的本地服务器发送关服命令。确定退出吗？", true)) return;
+        if (multiplayer != null && !multiplayer.tryExit(true)) return;
         cancelPendingLaunch();
         window.close();
     }
 
     private void cancelPendingLaunch() {
-        var attempt = launchAttempt;
-        if (attempt != null && !attempt.ready && attempt.cancel != null) attempt.cancel.run();
+        if (pendingLaunch != null) pendingLaunch.cancel.run();
     }
 
     private void select(Page target, ToggleButton tab, Node view) {

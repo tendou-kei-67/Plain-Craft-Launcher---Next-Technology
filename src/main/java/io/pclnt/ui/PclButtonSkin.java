@@ -1,10 +1,12 @@
 package io.pclnt.ui;
 
 import java.util.List;
+import java.util.function.IntSupplier;
 import javafx.animation.Interpolator;
 import javafx.animation.Transition;
 import javafx.beans.property.ObjectProperty;
 import javafx.css.StyleableProperty;
+import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonBase;
 import javafx.scene.control.skin.ButtonSkin;
@@ -88,7 +90,7 @@ public final class PclButtonSkin extends ButtonSkin {
                 (button.getHeight() - bounds.getHeight()) / 2);
     }
 
-    private static Background background(Background before, Background after, double t) {
+    static Background background(Background before, Background after, double t) {
         if (before != null && !before.getImages().isEmpty() || after != null && !after.getImages().isEmpty()) return after;
         var first = before == null ? List.<BackgroundFill>of() : before.getFills();
         var last = after == null ? List.<BackgroundFill>of() : after.getFills();
@@ -103,7 +105,7 @@ public final class PclButtonSkin extends ButtonSkin {
         return new Background(fills);
     }
 
-    private static Border border(Border before, Border after, double t) {
+    static Border border(Border before, Border after, double t) {
         if (before == null || after == null || !before.getImages().isEmpty() || !after.getImages().isEmpty()
                 || before.getStrokes().size() != after.getStrokes().size()) return after;
         var strokes = new BorderStroke[after.getStrokes().size()];
@@ -135,16 +137,17 @@ public final class PclButtonSkin extends ButtonSkin {
         return new Color(color.getRed(), color.getGreen(), color.getBlue(), 0);
     }
 
-    @FunctionalInterface private interface Blend<T> {
+    @FunctionalInterface interface Blend<T> {
         T at(T first, T last, double fraction);
     }
 
-    private static final class PaintMotion<T> {
-        private final ButtonBase button;
+    static final class PaintMotion<T> {
+        private final Node node;
         private final ObjectProperty<T> property;
         private final StyleableProperty<T> css;
         private final Blend<T> blend;
         private final boolean icon;
+        private final IntSupplier duration;
         private T rendered;
         private T target;
         private Transition animation;
@@ -160,14 +163,23 @@ public final class PclButtonSkin extends ButtonSkin {
             }
         }
 
-        @SuppressWarnings("unchecked")
         PaintMotion(ButtonBase button, ObjectProperty<T> property, Blend<T> blend, boolean icon) {
-            this.button = button;
+            this(button, property, blend, icon, null);
+        }
+
+        PaintMotion(Node node, ObjectProperty<T> property, Blend<T> blend, IntSupplier duration) {
+            this(node, property, blend, false, duration);
+        }
+
+        @SuppressWarnings("unchecked")
+        private PaintMotion(Node node, ObjectProperty<T> property, Blend<T> blend, boolean icon, IntSupplier duration) {
+            this.node = node;
             this.property = property;
             this.css = (StyleableProperty<T>) property;
             this.blend = blend;
             this.icon = icon;
-            selected = button instanceof FilterPill pill && pill.isSelected();
+            this.duration = duration;
+            selected = node instanceof FilterPill pill && pill.isSelected();
             target = rendered = property.get();
         }
 
@@ -182,24 +194,15 @@ public final class PclButtonSkin extends ButtonSkin {
             }
             if (animation != null) animation.stop();
             target = next;
-            boolean checked = button instanceof FilterPill pill && pill.isSelected();
-            boolean selectionChanged = checked != selected;
-            selected = checked;
-            if (property.isBound() || button.getScene() == null || button.getScene().getWindow() == null
-                    || !button.getScene().getWindow().isShowing()) {
+            int millis = duration == null ? buttonDuration() : duration.getAsInt();
+            if (millis == 0 || property.isBound() || node.getScene() == null || node.getScene().getWindow() == null
+                    || !node.getScene().getWindow().isShowing()) {
                 rendered = next;
                 return;
             }
             T start = rendered;
             // Restore the in-flight paint synchronously, before the next JavaFX render pulse.
             paint(start);
-            boolean project = button.getStyleClass().contains("resource-project");
-            boolean iconText = button.getStyleClass().contains("pcl-icon-text-button");
-            boolean disabledSelectionInk = button.isDisabled() && property.equals(button.textFillProperty())
-                    && button.getStyleClass().contains("instance-selection-action");
-            int millis = button instanceof FilterPill ? (selectionChanged ? 120 : button.isHover() ? 90 : 150)
-                    : disabledSelectionInk ? 100 : iconText && button.isArmed() ? 70
-                    : button.isHover() ? (icon || project ? 120 : 100) : (project ? 180 : icon || iconText ? 150 : 200);
             animation = new Transition() {
                 {
                     setCycleDuration(Duration.millis(millis));
@@ -212,6 +215,20 @@ public final class PclButtonSkin extends ButtonSkin {
                 }
             };
             animation.play();
+        }
+
+        private int buttonDuration() {
+            var button = (ButtonBase) node;
+            boolean checked = button instanceof FilterPill pill && pill.isSelected();
+            boolean selectionChanged = checked != selected;
+            selected = checked;
+            boolean project = button.getStyleClass().contains("resource-project");
+            boolean iconText = button.getStyleClass().contains("pcl-icon-text-button");
+            boolean disabledSelectionInk = button.isDisabled() && property.equals(button.textFillProperty())
+                    && button.getStyleClass().contains("instance-selection-action");
+            return button instanceof FilterPill ? (selectionChanged ? 120 : button.isHover() ? 90 : 150)
+                    : disabledSelectionInk ? 100 : iconText && button.isArmed() ? 70
+                    : button.isHover() ? (icon || project ? 120 : 100) : (project ? 180 : icon || iconText ? 150 : 200);
         }
     }
 }

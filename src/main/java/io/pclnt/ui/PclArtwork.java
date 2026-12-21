@@ -222,6 +222,16 @@ final class PclArtwork {
         return graphic(new Group(path), 40, 44);
     }
 
+    static Node outlinedPickaxe() {
+        // WPF MyLoading uses a 35 px Path including a 2 px stroke, with no fill.
+        var axe = path("loading-pickaxe", 33, 33);
+        double scale = ((Scale) axe.getTransforms().getFirst()).getX();
+        axe.setStrokeWidth(2 / scale);
+        axe.setStrokeLineJoin(javafx.scene.shape.StrokeLineJoin.ROUND);
+        axe.getStyleClass().add("launch-pickaxe");
+        return graphic(new Group(axe), 35, 35);
+    }
+
     private static SVGPath path(String name, double width, double height) {
         var path = new SVGPath();
         var data = name.startsWith("pcl2.") ? PCL2.getString(name.substring(5)) : PATHS.getString(name);

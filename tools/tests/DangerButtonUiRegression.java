@@ -21,9 +21,14 @@ import javafx.stage.StageStyle;
 public final class DangerButtonUiRegression {
     private static final Color REST = Color.web("#ce2111");
     private static final Color HOVER = Color.web("#ff4c4c");
-    private static final Color DISABLED = Color.web("#a6a6a6");
     private static final Color REST_FILL = Color.rgb(255, 255, 255, 85 / 255.0);
     private static final Color HOVER_FILL = Color.rgb(251, 221, 221, 128 / 255.0);
+    private static final Color DARK_REST = Color.web("#ff6666");
+    private static final Color DARK_HOVER = Color.web("#ff8a84");
+    private static final Color DARK_FILL = Color.web("#222222");
+    private static final Color DARK_HOVER_FILL = Color.web("#3c2929");
+    private static final Color DARK_DISABLED = Color.web("#b7bec8");
+    private static final Color DARK_DISABLED_FILL = Color.web("#393d43");
 
     public static void main(String[] args) throws Exception {
         Path data = Files.createTempDirectory(Path.of("target"), "danger-buttons-").toAbsolutePath();
@@ -39,7 +44,7 @@ public final class DangerButtonUiRegression {
                 {"id":"1.20.1","mainClass":"fixture.Game","type":"release","libraries":[]}
                 """);
         Files.createFile(instance.resolve("Fixture.jar"));
-        Files.writeString(data.resolve("appearance.properties"), "UiLogoType=3\nLaunchArgumentIndieV2=1\nLaunchFolderSelect="
+        Files.writeString(data.resolve("appearance.properties"), "UiDarkMode=0\nUiLogoType=3\nLaunchArgumentIndieV2=1\nLaunchFolderSelect="
                 + game.toString().replace('\\', '/') + "\n");
         System.setProperty("pclnt.dataDir", data.toString());
         var setHover = Node.class.getDeclaredMethod("setHover", boolean.class);
@@ -73,22 +78,24 @@ public final class DangerButtonUiRegression {
             fx(() -> { setHover.invoke(clear, false); return null; });
             await(() -> matches(clear, REST, REST_FILL));
             fx(() -> { scene.lookup("#frame").pseudoClassStateChanged(ThemeMode.DARK, true); return null; });
-            await(() -> matches(clear, REST, REST_FILL));
+            await(() -> matches(clear, DARK_REST, DARK_FILL)
+                    && hasFill(button(scene, "刷新背景内容"), DARK_FILL));
             fx(() -> { setHover.invoke(clear, true); return null; });
-            await(() -> matches(clear, HOVER, HOVER_FILL));
+            await(() -> matches(clear, DARK_HOVER, DARK_HOVER_FILL));
             fx(() -> {
                 setHover.invoke(clear, false);
                 Platform.runLater(clear::fire);
                 return null;
             });
             await(() -> scene.lookup(".pcl-dialog-warning") != null);
-            await(() -> matches(button(scene, "确定"), REST, REST_FILL) && matches(clear, DISABLED, REST_FILL));
+            await(() -> matches(button(scene, "确定"), DARK_REST, DARK_FILL)
+                    && matches(clear, DARK_DISABLED, DARK_DISABLED_FILL));
             fx(() -> {
                 check(!button(scene, "取消").getStyleClass().contains("danger-button"), "Cancel was styled as destructive");
                 button(scene, "取消").fire();
                 return null;
             });
-            await(() -> scene.lookup("#pcl-dialog-overlay") == null && matches(clear, REST, REST_FILL));
+            await(() -> scene.lookup("#pcl-dialog-overlay") == null && matches(clear, DARK_REST, DARK_FILL));
             check(Files.isRegularFile(background) && Files.isRegularFile(logo), "Cancelling changed personalization files");
             fx(() -> { Platform.runLater(clear::fire); return null; });
             await(() -> scene.lookup(".pcl-dialog-warning") != null);
@@ -103,7 +110,7 @@ public final class DangerButtonUiRegression {
             fx(() -> { ((ToggleButton) scene.lookup("#launchTab")).fire(); return null; });
             await(() -> scene.lookup("#versionSettingsButton") instanceof Button settings && !settings.isDisabled());
             fx(() -> { ((Button) scene.lookup("#versionSettingsButton")).fire(); return null; });
-            await(() -> matches(button(scene, "删除实例"), REST, REST_FILL));
+            await(() -> matches(button(scene, "删除实例"), DARK_REST, DARK_FILL));
             fx(() -> {
                 var delete = button(scene, "删除实例");
                 delete.fireEvent(new javafx.scene.input.KeyEvent(javafx.scene.input.KeyEvent.KEY_PRESSED, "", "",
@@ -111,7 +118,7 @@ public final class DangerButtonUiRegression {
                 Platform.runLater(delete::fire);
                 return null;
             });
-            await(() -> scene.lookup(".pcl-dialog-warning") != null && matches(button(scene, "确定"), REST, REST_FILL));
+            await(() -> scene.lookup(".pcl-dialog-warning") != null && matches(button(scene, "确定"), DARK_REST, DARK_FILL));
             fx(() -> { button(scene, "取消").fire(); return null; });
             await(() -> scene.lookup("#pcl-dialog-overlay") == null && !button(scene, "删除实例").isDisabled());
             check(Files.isRegularFile(instance.resolve("Fixture.json")), "Cancelling removed an instance");
@@ -128,9 +135,12 @@ public final class DangerButtonUiRegression {
     }
 
     private static boolean matches(Button button, Color ink, Color fill) {
-        return button != null && button.getBorder() != null && !button.getBorder().getStrokes().isEmpty()
-                && button.getBackground() != null && !button.getBackground().getFills().isEmpty()
-                && near(button.getTextFill(), ink) && near(button.getBorder().getStrokes().getFirst().getTopStroke(), ink)
+        return hasFill(button, fill) && button.getBorder() != null && !button.getBorder().getStrokes().isEmpty()
+                && near(button.getTextFill(), ink) && near(button.getBorder().getStrokes().getFirst().getTopStroke(), ink);
+    }
+
+    private static boolean hasFill(Button button, Color fill) {
+        return button != null && button.getBackground() != null && !button.getBackground().getFills().isEmpty()
                 && near(button.getBackground().getFills().getFirst().getFill(), fill);
     }
 

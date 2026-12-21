@@ -1,0 +1,120 @@
+/* Scene Builder loads this file alongside server.fxml. Keep styles local to the server page. */
+.server-page {
+    -server-accent: #087bea;
+    -server-ink: #273444;
+    -server-muted: #7c8592;
+    -server-surface: #fdfdfe;
+    -fx-background-color: #f5f6f8;
+    -fx-font-size: 13px;
+}
+.server-page .server-sidebar { -fx-background-color: #ffffff; }
+.server-page .server-marker {
+    -fx-background-color: -server-accent;
+    -fx-background-radius: 0 2 2 0;
+}
+.server-page .server-icon {
+    -fx-fill: transparent;
+    -fx-stroke: -server-accent;
+    -fx-stroke-line-cap: round;
+    -fx-stroke-width: 1.5px;
+}
+.server-page .server-selected { -fx-text-fill: -server-accent; }
+.server-page .server-icon-idle { -fx-fill: transparent; -fx-stroke: -server-ink; -fx-stroke-width: 1.8px; }
+.server-page .server-row {
+    -fx-background-color: transparent;
+    -fx-background-radius: 4px;
+    -fx-min-height: 64px;
+    -fx-pref-height: 64px;
+    -fx-max-height: 64px;
+    -fx-padding: 6px 7px;
+}
+.server-page .server-row:hover { -fx-background-color: #e9f3ff; }
+.server-page .resource-title { -fx-font-size: 14px; -fx-text-fill: -server-ink; }
+.server-page .resource-tag {
+    -fx-background-color: #e9f3ff;
+    -fx-background-radius: 3px;
+    -fx-padding: 1px 4px;
+    -fx-text-fill: -server-accent;
+    -fx-font-size: 11px;
+}
+.server-page .resource-metric, .server-page .help-row-description { -fx-text-fill: -server-muted; -fx-font-size: 12px; }
+.server-page .server-card {
+    -fx-background-color: -server-surface;
+    -fx-background-radius: 5px;
+    -fx-effect: dropshadow(gaussian, rgba(40,51,64,0.15), 4, 0, 0, 1);
+}
+.server-page .server-heading { -fx-text-fill: -server-ink; -fx-font-weight: bold; }
+.server-page .server-empty { -fx-text-fill: -server-muted; }
+.server-page .server-action {
+    -fx-background-color: -server-surface;
+    -fx-background-radius: 3px;
+    -fx-text-fill: -server-accent;
+    -fx-border-color: -server-accent;
+    -fx-border-radius: 3px;
+}
+.server-page .server-action:hover { -fx-background-color: #e9f3ff; }
+.server-page .server-action:armed { -fx-background-color: #d6e9fc; }
+
+/* Scene Builder preview. In PCL-NT the same classes use launcher.css and CardHover. */
+.server-settings-preview {
+    -fx-font-size: 13px;
+    -fx-background-color: #f5f6f8;
+}
+.server-settings-preview .section-content { -fx-padding: 25px 25px 10px; }
+.server-settings-preview .pcl-card {
+    -fx-background-color: #fdfdfe;
+    -fx-background-radius: 5px;
+    -fx-effect: dropshadow(gaussian, rgba(39,52,68,.07), 3, 0, 0, 1);
+}
+.server-settings-preview .pcl-card:hover {
+    -fx-background-color: #fbfcff;
+    -fx-effect: dropshadow(gaussian, rgba(8,123,234,.4), 3, 0, 0, 1);
+}
+.server-settings-preview .pcl-card-heading {
+    -fx-min-height: 40px;
+    -fx-pref-height: 40px;
+    -fx-max-height: 40px;
+    -fx-padding: 0 16px 0 15px;
+}
+.server-settings-preview .card-title {
+    -fx-font-size: 13px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #273444;
+}
+.server-settings-preview .pcl-card:hover .card-title { -fx-text-fill: #087bea; }
+.server-settings-preview .pcl-card-body { -fx-padding: 0 18px 18px 20px; }
+.server-settings-preview .settings-field-label,
+.server-settings-preview .check-box,
+.server-settings-preview .account-input { -fx-text-fill: #273444; }
+.server-settings-preview .account-input {
+    -fx-min-height: 28px;
+    -fx-pref-height: 28px;
+    -fx-background-color: white;
+    -fx-background-radius: 3px;
+    -fx-border-color: #7badf6;
+    -fx-border-radius: 3px;
+    -fx-padding: 0;
+}
+.server-settings-preview .text-field.account-input { -fx-padding: 0 7px; }
+.server-settings-preview .account-input:focused { -fx-border-color: #087bea; }
+.server-settings-preview .combo-box:hover { -fx-background-color: #e0eafd; }
+.server-settings-preview .combo-box .arrow { -fx-background-color: #087bea; }
+.server-settings-preview .check-box { -fx-padding: 2px 1px; }
+.server-settings-preview .check-box > .box {
+    -fx-background-color: white;
+    -fx-border-color: #343d4a;
+    -fx-border-radius: 3px;
+    -fx-background-radius: 3px;
+    -fx-padding: 2px;
+}
+.server-settings-preview .check-box > .box > .mark { -fx-padding: 6px; }
+.server-settings-preview .check-box:selected > .box { -fx-border-color: #087bea; }
+.server-settings-preview .check-box:selected > .box > .mark { -fx-background-color: #087bea; }
+
+.launcher #serverSettings .pcl-choice { -fx-label-padding: 0; }
+.launcher:dark #serverSettings .combo-box > .list-cell { -fx-text-fill: -ink; }
+
+/* Preserve the full control height in short launcher windows. */
+#serverSettings:compact .section-content { -fx-padding: 15px 25px 8px; }
+#serverSettings:compact .pcl-card-body { -fx-padding: 0 18px 14px 20px; -fx-spacing: 7px; }
+#serverSettings:compact GridPane { -fx-vgap: 7px; }

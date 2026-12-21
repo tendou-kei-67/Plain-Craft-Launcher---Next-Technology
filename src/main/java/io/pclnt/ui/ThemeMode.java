@@ -151,6 +151,10 @@ final class ThemeMode {
         double background = dark ? .2 : 1;
         String blue = dark ? oklch(.83, .09, hue) : colors[2];
         String outline = dark ? oklch(.81, .10, hue) : colors[1];
+        String dropdown = "-combo-item-ink:" + colors[0] + ";-combo-idle-ink:" + colors[4]
+                + ";-combo-hover-ink:" + colors[3] + ";-combo-active-ink:" + colors[2]
+                + ";-combo-selected:" + colors[5] + ";-combo-active-fill:" + colors[6]
+                + ";-combo-highlight:" + colors[7] + ";";
         return "-blue:" + blue + ";-outline:" + outline + ";-line:" + colors[dark ? 4 : 3]
                 + ";-hover:" + (dark ? oklch(.32, .055, hue) : colors[6])
                 + ";-pressed:" + (dark ? oklch(.39, .07, hue) : colors[5])
@@ -163,7 +167,7 @@ final class ThemeMode {
                 + ";-home-start:" + oklch(.84 * background, .093, hue + 15)
                 + ";-home-center:" + oklch(.96 * background, .028, hue)
                 + ";-home-end:" + oklch(.84 * background, .093, hue - 15)
-                + ";-avatar:" + colors[3] + ";" + resourceSelection;
+                + ";-avatar:" + colors[3] + ";" + resourceSelection + dropdown;
     }
 
     private static double hue(int scheme) {

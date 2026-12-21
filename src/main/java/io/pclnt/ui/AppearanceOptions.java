@@ -90,6 +90,9 @@ final class AppearanceOptions {
     final StringProperty toolDownloadFolder;
     final BooleanProperty autoInstallModDependencies;
     final IntegerProperty downloadSpeedUnit, diskSpeedUnit, taskFloatMode, quickDownloadBehavior;
+    final IntegerProperty linkLatency;
+    final StringProperty linkPeers;
+    final BooleanProperty linkConsent;
     final IntegerProperty localResourceNameStyle;
     final IntegerProperty downloadFileSource, downloadVersionSource, communityDownloadSource, downloadProtocol, downloadConcurrency;
     final IntegerProperty downloadSpeedLimit;
@@ -181,6 +184,9 @@ final class AppearanceOptions {
         downloadSpeedUnit = integer("TaskDownloadRateUnit", 0, 0, 1);
         diskSpeedUnit = integer("TaskDiskRateUnit", 0, 0, 1);
         taskFloatMode = integer("UiTaskFloatMode", 0, 0, 2);
+        linkLatency = integer("LinkLatencyMode", 0, 0, 1);
+        linkPeers = string("LinkCustomPeer");
+        linkConsent = flag("LinkEasyTierConsent", false);
         launchCount = integer("SystemLaunchCount", 0, 0, Integer.MAX_VALUE);
         musicVolume = integer("UiMusicVolume", 500, 0, 1000);
         musicShuffle = flag("UiMusicRandom", true);

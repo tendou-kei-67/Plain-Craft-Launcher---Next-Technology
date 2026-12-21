@@ -28,15 +28,15 @@ final class MorePage {
         this.options = options;
         this.notifications = notifications;
         this.openToolbox = openToolbox;
-        help = new HelpPage(details, links, openHelp, returnToMore);
+        help = new HelpPage(links, openHelp, returnToMore);
     }
 
     Parent view() {
         var group = new ToggleGroup();
-        var helpTab = SidebarItem.page("帮助", "help", 19.4, group, help::show,
+        var helpTab = SidebarItem.page("帮助", "help", 19.4, group, () -> help.show(details),
                 "刷新", "help-refresh", 12.75, () -> {
                     notifications.post("正在刷新……", Notifications.Kind.INFO);
-                    help.refresh();
+                    help.refresh(details);
                 });
         var about = content(AboutPage.cards(links));
         about.getStyleClass().add("about-scroll");

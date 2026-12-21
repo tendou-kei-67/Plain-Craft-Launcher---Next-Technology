@@ -86,6 +86,17 @@ final class PlayerProfiles {
         save(new State(remaining, profile.id().equals(state.selectedId()) ? null : state.selectedId()));
     }
 
+    int importProfiles(List<PlayerProfile> imported) throws IOException {
+        var updated = new java.util.ArrayList<>(profiles());
+        var identities = new java.util.HashSet<>(updated.stream().map(HmclProfiles::identity).toList());
+        for (var profile : imported) {
+            if (identities.add(HmclProfiles.identity(profile))) updated.add(profile);
+        }
+        int added = updated.size() - profiles().size();
+        if (added > 0) save(new State(updated, state.selectedId()));
+        return added;
+    }
+
     private void save(State next) throws IOException {
         if (readFailed) {
             throw new IOException("请先恢复离线档案文件");

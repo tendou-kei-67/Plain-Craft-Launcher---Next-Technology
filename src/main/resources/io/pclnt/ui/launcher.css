@@ -3,7 +3,20 @@
     src: url("pcl-english.ttf");
 }
 .yahei-ui .launcher { -fx-font-family: "Microsoft YaHei UI"; }
-.root { -ink: #273444; }
+.root {
+    -ink: #273444;
+    -combo-item-ink: #343d4a;
+    -combo-idle-ink: #96c0f9;
+    -combo-hover-ink: #4890f5;
+    -combo-active-ink: #1370f3;
+    -combo-selected: #d5e6fd;
+    -combo-active-fill: #e0eafd;
+    -combo-highlight: #eaf2fe;
+    -combo-fill: #ffffff55;
+    -combo-popup-fill: white;
+    -combo-disabled-ink: #cccccc;
+    -combo-disabled-fill: #ebebeb;
+}
 .window-shell {
     -fx-padding: 18px;
     -fx-background-color: rgba(0, 0, 0, 0.012);
@@ -27,6 +40,10 @@
     -panel: #fdfeff;
     -card: #fdfdfe;
     -field: #fcfcfe;
+    -danger-fill: rgba(255,255,255,.33333333);
+    -danger-hover-fill: rgba(251,221,221,.50196078);
+    -danger-ink: #ce2111;
+    -danger-hover-ink: #ff4c4c;
     -line: #7badf6;
     -hover: #e9f3ff;
     -pressed: #d6e9fc;
@@ -46,6 +63,10 @@
     -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.30), 18, 0.05, 0, 2);
 }
 .launcher:dark {
+    -combo-fill: #28282855;
+    -combo-popup-fill: #282828;
+    -combo-disabled-ink: #555555;
+    -combo-disabled-fill: #222222;
     -ink: #f5f7fa;
     -muted: #d2d8e0;
     -disabled-ink: #b7bec8;
@@ -55,6 +76,10 @@
     -panel: #2e2e2e;
     -card: #303132;
     -field: #222222;
+    -danger-fill: -field;
+    -danger-hover-fill: #3c2929;
+    -danger-ink: #ff6666;
+    -danger-hover-ink: #ff8a84;
     -line: #5e89b9;
     -hover: #294664;
     -pressed: #35597d;
@@ -101,9 +126,7 @@
     -fx-border-color: -disabled-ink;
     -fx-background-color: -disabled-field;
 }
-.launcher .combo-box-base:disabled .arrow { -fx-background-color: -disabled-ink; }
-.launcher .button:disabled .label, .launcher .toggle-button:disabled .label,
-.launcher .combo-box-base:disabled .list-cell { -fx-text-fill: -disabled-ink; }
+.launcher .button:disabled .label, .launcher .toggle-button:disabled .label { -fx-text-fill: -disabled-ink; }
 .launcher:dark .label:disabled { -fx-text-fill: -disabled-ink; -fx-opacity: 1; }
 .launcher:dark .install-component:disabled { -fx-opacity: 1; }
 .launcher:dark .help-row:disabled .label,
@@ -211,11 +234,6 @@
 .launcher:dark:flat-surface:sky-blue .sidebar-background { -fx-background-color: #2e2e2e; }
 .launcher:flat-surface:sky-blue { -ink: #0b4662; }
 .launcher:dark:flat-surface:sky-blue { -ink: #d3f4ff; }
-.launcher:dark .combo-box-popup .list-view { -fx-background-color: -field; }
-.launcher:dark .combo-box-popup .list-cell { -fx-background-color: -field; -fx-text-fill: -ink; }
-.launcher:dark .combo-box-popup .list-cell:filled:hover { -fx-background-color: -hover; }
-.launcher:dark .combo-box-popup .list-cell:filled:selected { -fx-background-color: -pressed; }
-.launcher:dark .combo-box-popup .list-cell:filled:focused { -fx-border-color: -line; }
 .home-background { -fx-background-color: transparent; }
 .sidebar-background {
     -fx-background-color: -panel;
@@ -241,9 +259,15 @@
     -fx-min-height: 42px;
     -fx-pref-height: 42px;
     -fx-max-height: 42px;
-    -fx-padding: 0 7px;
+    -fx-padding: 0 4px 0 2px;
 }
-.profile-row-name { -fx-font-size: 13px; -fx-text-fill: -ink; }
+.profile-row-name {
+    -fx-font-family: "PCL English";
+    -fx-font-size: 14px;
+    -fx-text-fill: -selection-ink;
+}
+.profile-row-type { -fx-font-size: 12px; -fx-text-fill: -selection-ink; -fx-opacity: 0.6; }
+.profile-row-placeholder { -fx-text-fill: -selection-ink; }
 .profile-row-actions .pcl-action-icon {
     -fx-min-width: 22px;
     -fx-pref-width: 22px;
@@ -279,9 +303,6 @@
 }
 .profile-create-actions {
     -fx-padding: 3px 0 3px 10px;
-    -fx-background-color: -card;
-    -fx-background-radius: 5px;
-    -fx-effect: dropshadow(gaussian, rgba(52,61,74,.12), 4, 0, 0, 1);
 }
 .account-avatar { -fx-fill: -avatar; }
 .account-links { -fx-padding: 3px 0 0; }
@@ -301,11 +322,84 @@
     -fx-prompt-text-fill: -ink;
 }
 .text-field.account-input { -fx-padding: 0 7px; }
-.account-input .list-cell { -fx-padding: 0 7px; -fx-text-fill: -ink; }
-.account-input .arrow-button { -fx-padding: 0 7px; }
-.account-input .arrow {
-    -fx-background-color: -line;
-    -fx-shape: "M0 0 L4 3 L8 0 L8 1.5 L4 4.5 L0 1.5 Z";
+.combo-box {
+    -fx-skin: "io.pclnt.ui.PclComboBoxSkin";
+    -combo-state-ink: -combo-idle-ink;
+    -fx-background-color: -combo-fill;
+    -fx-background-radius: 3px;
+    -fx-background-insets: 0;
+    -fx-border-color: -combo-state-ink;
+    -fx-border-radius: 3px;
+    -fx-border-width: 1px;
+    -fx-padding: 0;
+}
+.combo-box:hover {
+    -combo-state-ink: -combo-hover-ink;
+    -fx-background-color: -combo-active-fill;
+}
+.combo-box:armed, .combo-box:pressed, .combo-box:showing, .combo-box:editable:focused {
+    -combo-state-ink: -combo-active-ink;
+    -fx-background-color: -combo-active-fill;
+}
+.launcher .combo-box:disabled {
+    -combo-state-ink: -combo-disabled-ink;
+    -fx-background-color: -combo-disabled-fill;
+}
+.combo-box > .list-cell, .combo-box:editable > .text-field {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+    -fx-padding: 0 0 0 7.5px;
+    -fx-text-fill: -combo-item-ink;
+}
+.combo-box:editable > .text-field {
+    -fx-highlight-fill: -combo-selected;
+    -fx-highlight-text-fill: -combo-item-ink;
+    -fx-prompt-text-fill: -muted;
+}
+.launcher .combo-box:disabled > .list-cell, .launcher .combo-box:disabled > .text-field {
+    -fx-text-fill: -combo-disabled-ink;
+}
+.combo-box > .arrow-button { -fx-padding: 0 6.5px; -fx-background-color: transparent; }
+.combo-box > .arrow-button > .arrow {
+    -fx-background-color: -combo-state-ink;
+    -fx-background-insets: 0;
+    -fx-effect: null;
+    -fx-padding: 2.55px 4px;
+    -fx-shape: "M0 1.06 L1.06 0 L4 2.94 L6.94 0 L8 1.06 L4 5.06 Z";
+}
+.combo-box-popup .pcl-combo-list {
+    -fx-background-color: -combo-popup-fill;
+    -fx-background-insets: 0;
+    -fx-background-radius: 3px;
+    -fx-border-color: -combo-active-ink;
+    -fx-border-radius: 3px;
+    -fx-border-width: 1px;
+    -fx-padding: 0;
+}
+.combo-box-popup .pcl-combo-list .pcl-combo-item {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-border-color: transparent;
+    /* Let the font use the full 24px row, including CJK descenders. */
+    -fx-border-width: 0;
+    -fx-padding: 0 7px;
+    -fx-alignment: center-left;
+    -fx-text-fill: -combo-item-ink;
+}
+.combo-box-popup .pcl-combo-list .pcl-combo-item:pcl-nested {
+    -fx-padding: 0 7px 0 19px;
+}
+.combo-box-popup .pcl-combo-list .pcl-combo-item:filled:pcl-highlighted {
+    -fx-background-color: -combo-highlight;
+}
+.combo-box-popup .pcl-combo-list .pcl-combo-item:filled:disabled {
+    -fx-background-color: transparent;
+    -fx-text-fill: -combo-item-ink;
+    -fx-opacity: 0.4;
+}
+.combo-box-popup .pcl-combo-list .pcl-combo-item:filled:selected {
+    -fx-background-color: -combo-selected;
+    -fx-opacity: 1;
 }
 .launch-actions { -fx-padding: 0 19px 20px 20px; }
 .outline-button {
@@ -760,15 +854,30 @@
 .pcl-loading-piece { -fx-fill: -outline; }
 .pcl-loading-axe, .pcl-loading-text { -fx-text-fill: -outline; }
 .pcl-loading-text { -fx-font-size: 16px; }
-.launch-loading { -fx-padding: 20px; }
+.pcl-loading.launch-pickaxe-box { -fx-padding: 0; }
+.launch-pickaxe { -fx-fill: transparent; -fx-stroke: -blue; }
+.launch-pickaxe-box .pcl-loading-piece { -fx-fill: -blue; }
+.launch-loading { -fx-effect: dropshadow(gaussian, rgba(40,51,64,.15), 3, 0, 0, 1.5); }
+.launch-title { -fx-font-size: 20px; -fx-text-fill: -blue; }
+.launch-instance { -fx-font-size: 13.5px; -fx-text-fill: -blue; }
+.launch-status .label { -fx-font-size: 12.5px; -fx-text-fill: -ink; }
 .launch-progress-finished { -fx-background-color: linear-gradient(to right, -line, -blue 60%); }
 .launcher:dark .launch-progress-finished { -fx-background-color: -blue; }
-.launch-progress-rest { -fx-background-color: -hover; -fx-opacity: .6; }
+.launch-progress-rest { -fx-background-color: -line; -fx-opacity: .25; }
 .launcher:dark .progress-bar > .track,
 .launcher:dark .slider > .track { -fx-background-color: -field; }
 .launcher:dark .progress-bar > .bar { -fx-background-color: -blue; }
-.launch-trivia { -fx-border-color: -line; -fx-border-radius: 3; -fx-padding: 3 11 10 11; }
-.launch-trivia-text { -fx-text-fill: -ink; -fx-font-size: 12.5px; }
+.progress-bar.link-progress,
+.progress-bar.link-progress > .track,
+.progress-bar.link-progress > .bar {
+    -fx-padding: 0;
+    -fx-background-insets: 0;
+    -fx-background-radius: 0;
+}
+.progress-bar.link-progress > .track { -fx-background-color: -hover; }
+.progress-bar.link-progress > .bar { -fx-background-color: -outline; }
+.launch-trivia-border { -fx-border-color: -ink; -fx-border-width: 1px; -fx-border-radius: 3px; }
+.launch-trivia .label { -fx-text-fill: -ink; -fx-font-size: 12.5px; }
 .help-row-description { -fx-font-size: 12px; -fx-text-fill: -muted; }
 .pcl-menu-icon { -fx-fill: -ink; }
 .pcl-lucide-menu-icon { -fx-text-fill: -ink; -fx-padding: 0; }
@@ -817,6 +926,10 @@
     -fx-padding: 0 7px;
 }
 .resource-title { -fx-font-size: 14px; }
+.server-heading { -fx-font-weight: bold; }
+.server-empty { -fx-text-fill: -muted; }
+.server-link-icon { -fx-stroke: -muted; }
+.server-row #serverstatus:running { -fx-text-fill: -blue; -fx-font-weight: bold; }
 .resource-metric { -fx-font-size: 12px; -fx-text-fill: -muted; -fx-graphic-text-gap: 4px; }
 .resource-tag { -fx-font-size: 11px; -fx-text-fill: -outline; -fx-padding: 1px 4px;
     -fx-background-color: -hover; -fx-background-radius: 3px; }
@@ -902,34 +1015,42 @@
     -fx-background-color: transparent;
 }
 .pcl-scroll > .scroll-bar:vertical,
-.pcl-scroll > .scroll-bar:vertical .track { -fx-background-color: transparent; -fx-padding: 0; }
-.pcl-scroll > .scroll-bar:vertical .thumb {
+.pcl-scroll > .scroll-bar:vertical .track,
+.pcl-combo-list > .virtual-flow > .scroll-bar:vertical,
+.pcl-combo-list > .virtual-flow > .scroll-bar:vertical .track { -fx-background-color: transparent; -fx-padding: 0; }
+.pcl-scroll > .scroll-bar:vertical .thumb,
+.pcl-combo-list > .virtual-flow > .scroll-bar:vertical .thumb {
     -fx-background-color: -line;
     -fx-background-insets: 0 1 0 2;
     -fx-background-radius: 2;
 }
-.pcl-scroll > .scroll-bar:vertical:hover .thumb { -fx-background-color: -blue; }
+.pcl-scroll > .scroll-bar:vertical:hover .thumb,
+.pcl-combo-list > .virtual-flow > .scroll-bar:vertical:hover .thumb { -fx-background-color: -blue; }
 .pcl-scroll > .scroll-bar:vertical .increment-button,
 .pcl-scroll > .scroll-bar:vertical .decrement-button,
 .pcl-scroll > .scroll-bar:vertical .increment-arrow,
-.pcl-scroll > .scroll-bar:vertical .decrement-arrow { -fx-padding: 0; -fx-background-color: transparent; }
+.pcl-scroll > .scroll-bar:vertical .decrement-arrow,
+.pcl-combo-list > .virtual-flow > .scroll-bar:vertical .increment-button,
+.pcl-combo-list > .virtual-flow > .scroll-bar:vertical .decrement-button,
+.pcl-combo-list > .virtual-flow > .scroll-bar:vertical .increment-arrow,
+.pcl-combo-list > .virtual-flow > .scroll-bar:vertical .decrement-arrow { -fx-padding: 0; -fx-background-color: transparent; }
 .title-pill:focus-visible, .window-button:focus-visible {
     -fx-border-color: white;
     -fx-border-radius: 14px;
 }
 .title-pill:selected:focus-visible { -fx-border-color: -title-pill-accent; }
-.login-pill:focus-visible, .side-tab:focus-visible, .outline-button:focus-visible, .account-input:focused {
+.login-pill:focus-visible, .side-tab:focus-visible, .outline-button:focus-visible, .text-field.account-input:focused {
     -fx-border-color: -blue;
 }
 .outline-button.danger-button, .outline-button.danger-button:armed {
-    -fx-text-fill: #ce2111;
-    -fx-border-color: #ce2111;
-    -fx-background-color: rgba(255,255,255,.33333333);
+    -fx-text-fill: -danger-ink;
+    -fx-border-color: -danger-ink;
+    -fx-background-color: -danger-fill;
 }
 .outline-button.danger-button:hover {
-    -fx-text-fill: #ff4c4c;
-    -fx-border-color: #ff4c4c;
-    -fx-background-color: rgba(251,221,221,.50196078);
+    -fx-text-fill: -danger-hover-ink;
+    -fx-border-color: -danger-hover-ink;
+    -fx-background-color: -danger-hover-fill;
 }
 .launcher .outline-button.danger-button:disabled {
     -fx-text-fill: -disabled-ink;

@@ -1,0 +1,46 @@
+.sd-preview {
+    -blue: #1478df; -card: #fdfdfe; -ink: #273444; -hover: #e8f3ff; -extra-base: #1370f3;
+    -extra-ink: white; -extra-hover: #3891f6; -line: #a8c9eb; -sd-grid: #d9e5f1;
+    -fx-background-color: #f2f5f9; -fx-font-size: 13px;
+}
+.sd-preview .viewport, .sd-preview .scroll-pane { -fx-background-color: transparent; }
+.sd-preview .sd-card { -fx-background-color: -card; -fx-background-radius: 5; }
+.sd-preview .sd-plot { -fx-background-color: #f3f8ff; -fx-border-color: -line; }
+#serverDetail .sd-card { -fx-padding: 13 14; }
+#serverDetail #loadCard { -fx-spacing: 8; -fx-padding: 9 14 12 14; }
+#serverDetail .card-title { -fx-font-weight: bold; -fx-font-size: 13px; }
+#serverDetail .sd-note, #serverDetail .sd-key { -fx-text-fill: derive(-ink, 34%); -fx-font-size: 12px; }
+#serverDetail #facts .label { -fx-font-size: 12px; }
+#serverDetail .sd-accent { -fx-text-fill: -blue; -fx-font-weight: bold; }
+#serverDetail .sd-uptime { -fx-font-size: 14px; }
+#serverDetail .sd-small, #serverDetail .sd-file {
+    -fx-font-size: 12px; -fx-min-height: 30px; -fx-pref-height: 30px; -fx-padding: 0 6;
+}
+#serverDetail .sd-file { -fx-font-size: 11px; -fx-padding: 0 4; -fx-graphic-text-gap: 3; }
+#serverDetail .sd-gear {
+    -fx-background-color: transparent; -fx-background-radius: 30; -fx-border-width: 0;
+    -fx-padding: 0; -fx-min-width: 23; -fx-pref-width: 23; -fx-min-height: 23; -fx-pref-height: 23; -fx-text-fill: -ink;
+}
+#serverDetail .sd-gear:hover { -fx-text-fill: -blue; -fx-background-color: -hover; }
+#serverDetail .sd-pill { -fx-background-color: -extra-base; -fx-background-radius: 24; -fx-padding: 0; }
+#serverDetail .sd-pill .button {
+    -fx-background-color: transparent; -fx-text-fill: -extra-ink; -fx-min-height: 33; -fx-pref-height: 33;
+    -fx-padding: 0 4 0 8; -fx-background-radius: 20 0 0 20; -fx-border-width: 0; -fx-font-size: 12px; -fx-graphic-text-gap: 6;
+}
+#serverDetail .sd-pill .sd-arrow {
+    -fx-background-radius: 0 20 20 0; -fx-padding: 0 3 0 0; -fx-min-width: 30; -fx-pref-width: 30;
+}
+#serverDetail .sd-pill .button:hover { -fx-background-color: -extra-hover; }
+#serverDetail .sd-pill .button:pressed { -fx-background-color: rgba(0,0,0,.15); }
+#serverDetail .sd-pill .button:disabled { -fx-opacity: .65; }
+#serverDetail .sd-divider { -fx-background-color: rgba(255,255,255,.33); -fx-min-width: 1; -fx-max-width: 1; -fx-max-height: 17; }
+#serverDetail .sd-console, #serverDetail .sd-console .virtual-flow, #serverDetail .sd-console .list-cell {
+    -fx-background-color: #171e29; -fx-border-width: 0; -fx-background-insets: 0;
+}
+#serverDetail .sd-console { -fx-padding: 7; -fx-background-radius: 4; }
+#serverDetail .sd-console .list-cell { -fx-font-family: "Consolas", monospace; -fx-font-size: 12px; -fx-padding: 2 5; }
+#serverDetail .sd-console .list-cell:selected { -fx-background-color: #34435c; }
+#serverDetail .sd-console .placeholder .label { -fx-text-fill: #b1c1da; }
+#serverDetail #command { -fx-min-height: 35px; }
+#serverDetail #legend .label { -fx-font-size: 11px; }
+#serverDetail #legend .sd-accent { -fx-font-size: 12px; }

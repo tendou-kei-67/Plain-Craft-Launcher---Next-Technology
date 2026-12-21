@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.layout.BorderPane?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.Region?>
+<?import javafx.scene.layout.StackPane?>
+<?import javafx.scene.layout.VBox?>
+<?import javafx.scene.shape.SVGPath?>
+
+<BorderPane fx:id="serverPage" minHeight="0" minWidth="0" prefHeight="466.0" prefWidth="864.0" styleClass="server-page" stylesheets="@server.css" xmlns="http://javafx.com/javafx/21" xmlns:fx="http://javafx.com/fxml/1">
+    <left>
+        <VBox fx:id="serverSidebar" minWidth="152.0" prefWidth="152.0" styleClass="server-sidebar">
+            <padding><Insets bottom="12.0" top="12.0" /></padding>
+            <HBox alignment="CENTER_LEFT" prefHeight="36.0" spacing="10.0">
+                <Region maxHeight="24.0" prefHeight="24.0" prefWidth="4.0" styleClass="server-marker" />
+                <SVGPath content="M2 1 H16 Q18 1 18 3 V6 Q18 8 16 8 H2 Q0 8 0 6 V3 Q0 1 2 1 Z M2 11 H16 Q18 11 18 13 V16 Q18 18 16 18 H2 Q0 18 0 16 V13 Q0 11 2 11 Z M3 4.5 H4 M3 14.5 H4" styleClass="server-icon" />
+                <Label fx:id="listTitle" styleClass="server-selected" text="服务器列表" />
+            </HBox>
+            <HBox alignment="CENTER_LEFT" prefHeight="36.0" spacing="8.0">
+                <Region prefWidth="4.0" />
+                <!-- reference-icons/lucide/settings.svg (ISC) -->
+                <SVGPath content="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915 Z M9 12 A3 3 0 1 0 15 12 A3 3 0 1 0 9 12 Z" scaleX="0.85" scaleY="0.85" styleClass="server-icon-idle" />
+                <Label fx:id="settingsTitle" text="设置" />
+            </HBox>
+        </VBox>
+    </left>
+    <center>
+        <VBox fx:id="serverContent" minWidth="0" spacing="15.0">
+            <padding><Insets bottom="25.0" left="25.0" right="25.0" top="25.0" /></padding>
+            <VBox fx:id="serverCard" spacing="12.0" styleClass="server-card">
+                <padding><Insets bottom="20.0" left="20.0" right="20.0" top="14.0" /></padding>
+                <HBox alignment="CENTER_LEFT" spacing="12.0">
+                    <Label fx:id="heading" styleClass="server-heading" text="我的本地服务器" />
+                    <Region HBox.hgrow="ALWAYS" />
+                    <Button fx:id="importServer" prefHeight="35.0" prefWidth="120.0" styleClass="server-action" text="导入服务器" />
+                    <Button fx:id="createServer1" prefHeight="35.0" prefWidth="120.0" styleClass="server-action" text="新建服务器" />
+                </HBox>
+                <StackPane fx:id="serverList" minWidth="0">
+                    <Label fx:id="empty" managed="false" minHeight="120" styleClass="server-empty" text="暂无服务器" visible="false" />
+                    <VBox fx:id="rows" minWidth="0">
+                        <fx:include source="server-row.fxml" />
+                    </VBox>
+                </StackPane>
+            </VBox>
+         <VBox fx:id="serverCard1" layoutX="35.0" layoutY="35.0" spacing="12.0" styleClass="server-card">
+            <padding>
+               <Insets bottom="20.0" left="20.0" right="20.0" top="14.0" />
+            </padding>
+            <children>
+               <HBox alignment="CENTER_LEFT" spacing="12.0">
+                  <children>
+                     <Label fx:id="heading1" styleClass="server-heading" text="远程服务器" />
+                     <Region HBox.hgrow="ALWAYS" />
+                     <Button fx:id="importserveronline" prefHeight="35.0" prefWidth="130.0" styleClass="server-action" text="导入远程服务器" />
+                  </children>
+               </HBox>
+               <StackPane fx:id="serverList1" minWidth="0">
+                  <children>
+                     <Label fx:id="empty1" managed="false" minHeight="120" styleClass="server-empty" text="暂无服务器" visible="false" />
+                     <VBox fx:id="rows1" minWidth="0" />
+                  </children>
+               </StackPane>
+            </children>
+         </VBox>
+        </VBox>
+    </center>
+</BorderPane>

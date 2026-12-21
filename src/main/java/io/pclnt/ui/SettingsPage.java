@@ -83,7 +83,8 @@ final class SettingsPage {
         var launchPage = launchSettings();
         var launch = SidebarItem.page("启动", "setup-launch", 16, group, () -> details.show(launchPage));
         launchTab = launch;
-        var link = SidebarItem.page("联机", "setup-link", 15.4, group, () -> details.show(new Region()));
+        var linkPage = linkSettings();
+        var link = SidebarItem.page("联机", "setup-link", 15.4, group, () -> details.show(linkPage));
         var personal = personalization();
         var ui = SidebarItem.page("个性化", "setup-ui", 18, group, () -> details.show(personal),
                 "初始化本页设置", "setup-reset", 13.5, () -> {
@@ -122,6 +123,19 @@ final class SettingsPage {
     }
 
     void openLaunch() { if (launchTab.isVisible()) launchTab.toggle().fire(); }
+
+    private Node linkSettings() {
+        var mode = combo(settings.linkLatency, List.of(new Choice(0, "优先直连"), new Choice(1, "优先低延迟")));
+        var peers = text(settings.linkPeers, "自动选择");
+        peers.setTooltip(new javafx.scene.control.Tooltip("仅连接此处指定的节点。多个地址用逗号分隔，例如 tcp://public.easytier.cn:11010。\n房主和加入者至少需要一个共同节点。"));
+        var contribute = button("光荣地贡献节点！", () -> links.showDocument("https://easytier.cn/guide/network/host-public-server.html"));
+        var status = button("节点状态", () -> links.showDocument("https://uptime.easytier.cn/"));
+        contribute.setMinWidth(140);
+        status.setMinWidth(140);
+        return content(PclCard.fixed("连接选项", taskSetting("模式", mode)),
+                PclCard.foldable("高级设置", new VBox(15, taskSetting("自定义节点", peers),
+                        new HBox(20, contribute, status)), false));
+    }
 
     private Node managementSettings() {
         var folderHint = label("请在 启动 → 版本选择 → 文件夹列表 中更改下载目标文件夹。\n"
@@ -378,12 +392,18 @@ final class SettingsPage {
         return field;
     }
     private Node personalization() {
+        var hints = check("在游戏启动时显示“你知道吗”", settings.showLaunchingHint);
+        hints.setId("checkShowLaunchingHint");
+        var switches = new VBox(7);
+        for (var item : List.of(check("打开启动器时显示 PCL 图标", settings.startupLogo),
+                check("锁定启动器大小", settings.lockWindowSize), hints)) {
+            item.setPrefHeight(22);
+            VBox.setMargin(item, new javafx.geometry.Insets(0, 0, 0, -1));
+            switches.getChildren().add(item);
+        }
         var basic = PclCard.fixed("基础",
                 slider("不透明度", settings.windowOpacity, 600, 10, value -> Math.round(40 + value * .1) + "%"),
-                themeRow(),
-                check("打开启动器时显示 PCL 图标", settings.startupLogo),
-                check("锁定启动器大小", settings.lockWindowSize),
-                check("在游戏启动时显示“你知道吗”", settings.showLaunchingHint));
+                themeRow(), switches);
         var background = background();
         var title = title();
         var homepage = homepage();

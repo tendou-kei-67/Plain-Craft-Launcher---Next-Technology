@@ -3,6 +3,7 @@ package io.pclnt.ui;
 import io.pclnt.minecraft.GameLaunch;
 import io.pclnt.minecraft.MicrosoftLogin;
 import io.pclnt.minecraft.MicrosoftTokenCache;
+import io.pclnt.minecraft.OfficialSkin;
 import io.pclnt.minecraft.PlayerProfile;
 import io.pclnt.minecraft.Yggdrasil;
 import io.pclnt.minecraft.YggdrasilTokenCache;
@@ -13,6 +14,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.function.Consumer;
+import javafx.application.Platform;
+import javafx.beans.property.SimpleObjectProperty;
+import javafx.beans.value.ChangeListener;
 import javafx.concurrent.Task;
 import javafx.scene.control.PasswordField;
 import java.io.IOException;
@@ -67,26 +71,33 @@ final class AccountPane {
     private final Yggdrasil yggdrasil;
     private final Map<UUID, Yggdrasil.Session> sessions = new HashMap<>();
     private final MicrosoftLogin microsoft;
+    private final OfficialSkin officialSkins;
     private final Map<UUID, MicrosoftLogin.Session> microsoftSessions = new HashMap<>();
     private final MicrosoftTokenCache microsoftTokens;
     private final YggdrasilTokenCache thirdPartyTokens;
     private final javafx.beans.property.SimpleBooleanProperty microsoftAppearanceBusy = new javafx.beans.property.SimpleBooleanProperty();
-    private final Map<UUID, Image> microsoftHeads = new HashMap<>();
+    private final Map<UUID, MicrosoftHead> microsoftHeads = new HashMap<>();
     private Runnable startupAvatarRetry;
     private boolean startupComplete;
-    private long avatarRevision;
+
+    private static final class MicrosoftHead {
+        private final SimpleObjectProperty<Image> skin = new SimpleObjectProperty<>();
+        private volatile long revision;
+        private boolean requested;
+        private boolean loading;
+    }
 
     AccountPane(ViewTransition transition, PlayerProfiles profiles, AppearanceOptions options,
                 Notifications notifications, Runnable selectionChanged,
-                Consumer<URI> openPage, java.util.function.BooleanSupplier gameRunning) {
-        this(transition, profiles, options, notifications, selectionChanged, openPage, gameRunning,
+                Consumer<URI> openPage, java.util.function.BooleanSupplier gameRunning, OfficialSkin officialSkins) {
+        this(transition, profiles, options, notifications, selectionChanged, openPage, gameRunning, officialSkins,
                 new Yggdrasil(), new MicrosoftLogin(System.getenv()
                         .getOrDefault("PCLNT_MICROSOFT_CLIENT_ID", MicrosoftLogin.DEFAULT_CLIENT_ID)));
     }
 
     AccountPane(ViewTransition transition, PlayerProfiles profiles, AppearanceOptions options,
                 Notifications notifications, Runnable selectionChanged,
-                Consumer<URI> openPage, java.util.function.BooleanSupplier gameRunning,
+                Consumer<URI> openPage, java.util.function.BooleanSupplier gameRunning, OfficialSkin officialSkins,
                 Yggdrasil yggdrasil, MicrosoftLogin microsoft) {
         this.transition = transition;
         this.profiles = profiles;
@@ -97,6 +108,7 @@ final class AccountPane {
         this.gameRunning = gameRunning;
         this.yggdrasil = yggdrasil;
         this.microsoft = microsoft;
+        this.officialSkins = officialSkins;
         microsoftTokens = new MicrosoftTokenCache(options.directory);
         thirdPartyTokens = new YggdrasilTokenCache(options.directory);
         for (var profile : profiles.profiles()) {
@@ -149,7 +161,7 @@ final class AccountPane {
         var current = profiles.profiles().stream().filter(item -> item.id().equals(profile.id())).findFirst().orElse(null);
         if (current == null || current.name().equals(name)) return;
         try {
-            profiles.put(new PlayerProfile(current.id(), name, current.uuid(), current.server(), current.microsoft()));
+            profiles.put(new PlayerProfile(current.id(), name, current.uuid(), current.server(), current.microsoft(), current.loginName()));
             if (current.id().equals(selected() == null ? null : selected().id())) {
                 // The .NET view updates its bound name without reloading skin controls during login/launch.
                 if (transition.current() != null && transition.current().lookup(".profile-name")
@@ -203,13 +215,9 @@ final class AccountPane {
         selectionChanged.run();
     }
 
-    void refreshStartupAvatar(io.pclnt.minecraft.OfficialSkin skins) {
+    void refreshStartupAvatar() {
         var profile = selected();
-        if (profile == null || !profile.microsoft()) return;
-        var current = transition.current();
-        if (current != null && current.lookup("#profileIdentityAvatar") instanceof Canvas) {
-            refreshStartupAvatar(skins, profile, avatarRevision, false);
-        }
+        if (profile != null && profile.microsoft()) requestMicrosoftHead(profile, true, false);
     }
 
     void startupComplete() {
@@ -219,50 +227,112 @@ final class AccountPane {
         if (retry != null) retry.run();
     }
 
-    private void refreshStartupAvatar(io.pclnt.minecraft.OfficialSkin skins, PlayerProfile profile, long revision,
-                                      boolean retry) {
-        if (!profile.equals(selected()) || avatarRevision != revision) return;
+    private MicrosoftHead microsoftHead(PlayerProfile profile) {
+        return microsoftHeads.computeIfAbsent(profile.id(), ignored -> new MicrosoftHead());
+    }
+
+    private void requestMicrosoftHead(PlayerProfile profile, boolean startup, boolean retry) {
+        var head = microsoftHead(profile);
+        if (head.loading || (head.requested && !retry) || head.revision != 0) return;
+        head.requested = true;
+        head.loading = true;
         String warning = retry ? "启动后重试刷新微软头像失败" : "启动时刷新微软头像失败，将在启动完成后重试";
-        var task = new Task<Image>() {
-            @Override protected Image call() throws IOException, InterruptedException {
+        var task = new Task<AvatarImage>() {
+            @Override protected AvatarImage call() throws IOException, InterruptedException {
+                if (!retry) {
+                    var cached = readMicrosoftHead(profile);
+                    if (cached != null) Platform.runLater(() -> {
+                        if (currentHead(profile, head)) head.skin.set(cached);
+                    });
+                }
                 try {
-                    var png = skins.downloadByUuid(profile.uuid());
+                    var png = officialSkins.downloadByUuid(profile.uuid());
                     var image = png == null ? new Image(texture(profile).toExternalForm())
                             : new Image(new ByteArrayInputStream(png));
                     if (image.isError()) throw new IOException("返回的皮肤图片无法读取");
-                    return image;
+                    return new AvatarImage(image, png);
                 } catch (IOException | RuntimeException failure) {
-                    LOG.log(System.Logger.Level.WARNING, warning, failure);
-                    try {
-                        Files.createDirectories(options.directory);
-                        Files.writeString(options.directory.resolve("launcher.log"),
-                                java.time.Instant.now() + " WARNING " + warning + "："
-                                        + VanillaDownloadPage.message(failure).replaceAll("\\R", " ") + System.lineSeparator(),
-                                java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
-                    } catch (IOException logFailure) {
-                        LOG.log(System.Logger.Level.WARNING, "无法写入启动器日志", logFailure);
-                    }
+                    if (startup) logStartupAvatarFailure(warning, failure);
                     throw failure;
                 }
             }
         };
         task.setOnSucceeded(event -> {
-            if (revision != avatarRevision || !profile.equals(selected())) return;
-            var image = task.getValue();
-            microsoftHeads.put(profile.id(), image);
-            var current = transition.current();
-            if (current != null && current.lookup("#profileIdentityAvatar") instanceof Canvas visibleHead) {
-                drawAvatar(visibleHead, image);
-            }
+            head.loading = false;
+            if (currentHead(profile, head)) saveMicrosoftHead(profile, head, task.getValue());
         });
         task.setOnFailed(event -> {
-            if (task.getException() instanceof InterruptedException) return;
-            if (retry || revision != avatarRevision || !profile.equals(selected())) return;
-            Runnable next = () -> refreshStartupAvatar(skins, profile, revision, true);
+            head.loading = false;
+            if (!startup || retry || !currentHead(profile, head) || task.getException() instanceof InterruptedException) return;
+            Runnable next = () -> requestMicrosoftHead(profile, true, true);
             if (startupComplete) next.run();
             else startupAvatarRetry = next;
         });
         Thread.startVirtualThread(task);
+    }
+
+    private record AvatarImage(Image image, byte[] png) {}
+
+    private boolean currentHead(PlayerProfile profile, MicrosoftHead head) {
+        return head.revision == 0 && microsoftHeads.get(profile.id()) == head;
+    }
+
+    private java.nio.file.Path microsoftHeadFile(PlayerProfile profile) {
+        return options.directory.resolve("cache").resolve("profile-skins").resolve(profile.id() + ".png");
+    }
+
+    private Image readMicrosoftHead(PlayerProfile profile) {
+        var file = microsoftHeadFile(profile);
+        if (!Files.isRegularFile(file)) return null;
+        try (var input = Files.newInputStream(file)) {
+            var bytes = input.readNBytes(1024 * 1024 + 1);
+            if (bytes.length > 1024 * 1024) return null;
+            var image = new Image(new ByteArrayInputStream(bytes));
+            return !image.isError() && image.getWidth() == 64 && (image.getHeight() == 32 || image.getHeight() == 64)
+                    ? image : null;
+        } catch (IOException failure) {
+            return null;
+        }
+    }
+
+    private void saveMicrosoftHead(PlayerProfile profile, MicrosoftHead head, AvatarImage avatar) {
+        long revision = ++head.revision;
+        head.skin.set(avatar.image());
+        Thread.startVirtualThread(() -> {
+            synchronized (head) {
+                if (head.revision != revision) return;
+                var file = microsoftHeadFile(profile);
+                try {
+                    if (avatar.png() == null) {
+                        Files.deleteIfExists(file);
+                    } else {
+                        Files.createDirectories(file.getParent());
+                        var pending = Files.createTempFile(file.getParent(), "skin-", ".tmp");
+                        try {
+                            Files.write(pending, avatar.png());
+                            Files.move(pending, file, StandardCopyOption.REPLACE_EXISTING);
+                        } finally {
+                            Files.deleteIfExists(pending);
+                        }
+                    }
+                } catch (IOException failure) {
+                    LOG.log(System.Logger.Level.DEBUG, "无法保存微软头像缓存", failure);
+                }
+            }
+        });
+    }
+
+    private void logStartupAvatarFailure(String warning, Throwable failure) {
+        LOG.log(System.Logger.Level.WARNING, warning, failure);
+        try {
+            Files.createDirectories(options.directory);
+            Files.writeString(options.directory.resolve("launcher.log"),
+                    java.time.Instant.now() + " WARNING " + warning + "："
+                            + VanillaDownloadPage.message(failure).replaceAll("\\R", " ") + System.lineSeparator(),
+                    java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
+        } catch (IOException logFailure) {
+            LOG.log(System.Logger.Level.WARNING, "无法写入启动器日志", logFailure);
+        }
     }
 
     private Node profileList() {
@@ -293,32 +363,85 @@ final class AccountPane {
                     () -> options.profileHintDismissed.set(true)));
             SettingsPage.bindVisible(hint, options.profileHintDismissed.not());
         }
-        var add = profileAction("新建档案", "lucide/user-plus", 17.25, this::create);
+        var add = profileAction("新建档案", "ce.profile.new", 15.12, this::create);
+        add.setId("profileCreate");
+        var migrate = profileAction("导入 / 导出", "ce.profile.transfer", 15.4, this::migrateProfiles);
+        migrate.setId("profileImportExport");
         HBox.setMargin(add, new Insets(0.5, 9, 0, 0));
-        var addCard = new HBox(add);
+        HBox.setMargin(migrate, new Insets(0, 9, 0, 0));
+        var addCard = new HBox(add, migrate);
+        addCard.setAlignment(Pos.CENTER_LEFT);
         addCard.setMaxWidth(Region.USE_PREF_SIZE);
-        addCard.getStyleClass().add("profile-create-actions");
+        addCard.getStyleClass().addAll("pcl-card", "profile-create-actions");
+        CardHover.install(addCard, null);
         var addRow = new HBox(addCard);
         addRow.setAlignment(Pos.CENTER);
-        // Mirror PageLoginProfile.xaml: hint, 10px gap, list, 10px gap, centred new-profile card, 20px bottom padding.
+        HBox.setMargin(addCard, new Insets(0, 4, 0, 0));
         var view = new VBox(hint, spacer(10), listArea, spacer(10), addRow, spacer(20));
         view.setAlignment(Pos.CENTER);
         return view;
     }
 
+    private void migrateProfiles() {
+        var existing = profiles.profiles();
+        var importProfiles = new ButtonType("导入");
+        var exportProfiles = new ButtonType("导出");
+        boolean empty = existing.isEmpty();
+        var actions = empty ? new ButtonType[]{importProfiles, ButtonType.CANCEL}
+                : new ButtonType[]{importProfiles, exportProfiles, ButtonType.CANCEL};
+        String message = empty ? "由于当前档案列表为空，仅支持从 HMCL 导入档案。"
+                : "PCL-NT 支持与 HMCL 相互同步全局档案列表。\n请选择操作：";
+        PclDialogs.openMessage(transition.host(), "档案迁移", message, false, choice -> {
+            var file = HmclProfiles.accountFile();
+            if (choice == importProfiles) {
+                if (Files.notExists(file)) {
+                    notifications.post("未找到 HMCL 的配置文件。", Notifications.Kind.ERROR);
+                    return;
+                }
+                notifications.post("正在从 HMCL 导入...", Notifications.Kind.INFO);
+                background(() -> HmclProfiles.read(file), imported -> {
+                    if (imported.isEmpty()) {
+                        notifications.post("没有新档案可供导入。", Notifications.Kind.INFO);
+                        return;
+                    }
+                    if (profiles.profiles().stream().noneMatch(PlayerProfile::microsoft)
+                            && imported.stream().noneMatch(PlayerProfile::microsoft)) {
+                        notifications.post("你必须先进行一次正版验证才能导入这些档案！", Notifications.Kind.ERROR);
+                        return;
+                    }
+                    try {
+                        int count = profiles.importProfiles(imported);
+                        if (count == 0) {
+                            notifications.post("没有新档案可供导入。", Notifications.Kind.INFO);
+                        } else {
+                            notifications.post("成功导入 " + count + " 个档案！", Notifications.Kind.SUCCESS);
+                            show();
+                        }
+                    } catch (IOException failure) {
+                        notifications.post("导入档案失败：" + VanillaDownloadPage.message(failure), Notifications.Kind.ERROR);
+                    }
+                }, () -> {}, "导入出错，请检查文件格式");
+            } else if (choice == exportProfiles) {
+                notifications.post("正在导出至 HMCL...", Notifications.Kind.INFO);
+                background(() -> HmclProfiles.export(file, existing),
+                        count -> notifications.post(count == 0 ? "没有可导出的新档案。" : "已成功同步 " + count + " 个档案。",
+                                count == 0 ? Notifications.Kind.INFO : Notifications.Kind.SUCCESS),
+                        () -> {}, "导出档案失败");
+            }
+        }, actions);
+    }
+
     private Node profileRow(PlayerProfile profile) {
         var title = label(profile.name(), "profile-row-name");
-        var type = label(profileType(profile), "help-row-description");
+        var type = label(profileType(profile), "profile-row-type");
         title.setWrapText(false);
         type.setWrapText(false);
-        var identity = new VBox(1, title, type);
+        var identity = new VBox(title, type);
+        VBox.setMargin(title, new Insets(0, 0, 2, 0));
         identity.setAlignment(Pos.CENTER_LEFT);
         identity.setMinWidth(0);
         boolean offline = !profile.microsoft() && !profile.thirdParty();
-        var logo = offline ? avatar(profile, 28) : profileGlyph("lucide/user", 24);
-        var insignia = new StackPane(logo);
-        insignia.setMinWidth(28);
-        var description = new HBox(7, insignia, identity);
+        var description = new HBox(4, profileListAvatar(profile, offline), identity);
         description.setAlignment(Pos.CENTER_LEFT);
         var select = new Button(null, description);
         select.setAccessibleText(profile.name() + "，" + profileType(profile));
@@ -336,8 +459,9 @@ final class AccountPane {
         actions.setOpacity(0);
         actions.setMouseTransparent(true);
         var row = new StackPane(select, actions);
-        select.widthProperty().addListener((observable, old, width) ->
-                description.setMaxWidth(Math.max(0, width.doubleValue() - 57)));
+        var showActions = row.hoverProperty().or(row.focusWithinProperty());
+        description.maxWidthProperty().bind(javafx.beans.binding.Bindings.createDoubleBinding(
+                () -> Math.max(0, select.getWidth() - (showActions.get() ? 57 : 6)), select.widthProperty(), showActions));
         StackPane.setAlignment(actions, Pos.CENTER_RIGHT);
         StackPane.setMargin(actions, new Insets(0, 4, 0, 0));
         var fade = new javafx.beans.property.SimpleObjectProperty<javafx.animation.Timeline>();
@@ -352,6 +476,45 @@ final class AccountPane {
         row.hoverProperty().addListener(ignored -> update.run());
         row.focusWithinProperty().addListener(ignored -> update.run());
         return row;
+    }
+
+    private Node profileListAvatar(PlayerProfile profile, boolean offline) {
+        var insignia = new StackPane();
+        insignia.setMinWidth(38);
+        insignia.setPrefWidth(38);
+        insignia.setMaxWidth(38);
+        // Keep the native lucide paths and scale the SVG viewport to the visible reference glyph size.
+        var fallback = profileGlyph("lucide/user", 32);
+        fallback.getStyleClass().add("profile-row-placeholder");
+        var face = new Canvas(31, 32);
+        face.setId("profileListHead");
+        StackPane.setMargin(face, new Insets(0, 3, 0, 4));
+        insignia.getChildren().setAll(fallback, face);
+        Consumer<Image> display = skin -> {
+            fallback.setVisible(skin == null);
+            face.setVisible(skin != null);
+            if (skin != null) drawProfileListHead(face, skin);
+        };
+        if (profile.microsoft()) {
+            observeMicrosoftHead(insignia, profile, display);
+            requestMicrosoftHead(profile, false, false);
+        } else {
+            display.accept(offline ? new Image(texture(profile).toExternalForm()) : null);
+        }
+        return insignia;
+    }
+
+    private void observeMicrosoftHead(Node owner, PlayerProfile profile, Consumer<Image> display) {
+        var skin = microsoftHead(profile).skin;
+        ChangeListener<Image> listener = (observable, old, next) -> display.accept(next);
+        owner.sceneProperty().addListener((observable, old, scene) -> {
+            if (old != null) skin.removeListener(listener);
+            if (scene != null) {
+                skin.addListener(listener);
+                display.accept(skin.get());
+            }
+        });
+        display.accept(skin.get());
     }
 
     private static String profileType(PlayerProfile profile) {
@@ -494,8 +657,9 @@ final class AccountPane {
     private Node microsoftProfile(PlayerProfile profile) {
         var edit = URI.create("https://www.minecraft.net/msaprofile/mygames/editprofile");
         var head = avatar(profile, 64);
-        var lastHead = microsoftHeads.get(profile.id());
-        if (lastHead != null) drawAvatar(head, lastHead);
+        observeMicrosoftHead(head, profile, image -> {
+            if (image != null) drawAvatar(head, image);
+        });
         var appearance = new javafx.beans.property.SimpleObjectProperty<MicrosoftLogin.Appearance>();
         var working = microsoftAppearanceBusy;
         var upload = item("更改皮肤", () -> {});
@@ -514,7 +678,7 @@ final class AccountPane {
         }
         save.disableProperty().bind(working.or(appearance.isNull()));
         Runnable reload = () -> microsoftAppearanceAction(profile, working, microsoft::appearance,
-                result -> applyMicrosoftAppearance(profile, head, appearance, result), "刷新皮肤失败");
+                result -> applyMicrosoftAppearance(profile, appearance, result), "刷新皮肤失败");
         refresh.setOnAction(event -> reload.run());
         upload.setOnAction(event -> {
             var picker = new FileChooser();
@@ -591,7 +755,7 @@ final class AccountPane {
         }, failure);
     }
 
-    private void applyMicrosoftAppearance(PlayerProfile profile, Canvas head,
+    private void applyMicrosoftAppearance(PlayerProfile profile,
                                           javafx.beans.property.ObjectProperty<MicrosoftLogin.Appearance> appearance,
                                           MicrosoftLogin.Appearance result) {
         var image = result.skin() == null ? new Image(texture(profile).toExternalForm())
@@ -600,9 +764,8 @@ final class AccountPane {
             notifications.post("服务器返回的皮肤无法读取。", Notifications.Kind.ERROR);
             return;
         }
-        drawAvatar(head, image);
-        avatarRevision++;
-        microsoftHeads.put(profile.id(), image);
+        var head = microsoftHeads.get(profile.id());
+        if (head != null) saveMicrosoftHead(profile, head, new AvatarImage(image, result.skin()));
         appearance.set(result);
     }
 
@@ -690,7 +853,7 @@ final class AccountPane {
         var server = new TextField(existing == null ? address : existing.server());
         server.setPromptText("https://");
         server.setEditable(existing == null);
-        var username = new TextField();
+        var username = new TextField(existing == null ? "" : existing.loginName());
         var password = new PasswordField();
         for (var field : new TextField[]{server, username, password}) {
             field.getStyleClass().add("account-input");
@@ -715,7 +878,7 @@ final class AccountPane {
             password.clear();
             authenticate(submit, back, () -> yggdrasil.login(api, user, secret), logged -> {
                 if (logged.selected() != null) {
-                    acceptThirdParty(logged, existing);
+                    acceptThirdParty(logged, existing, user);
                     return;
                 }
                 if (logged.characters().isEmpty()) {
@@ -730,7 +893,7 @@ final class AccountPane {
                     return;
                 }
                 PclDialogs.choose(transition.host(), "选择角色", available.getFirst(), available).ifPresent(role -> authenticate(submit, back,
-                        () -> yggdrasil.choose(logged, role), result -> acceptThirdParty(result, existing)));
+                        () -> yggdrasil.choose(logged, role), result -> acceptThirdParty(result, existing, user)));
             });
         });
         password.setOnAction(event -> submit.fire());
@@ -762,7 +925,7 @@ final class AccountPane {
         }, "第三方登录失败");
     }
 
-    private void acceptThirdParty(Yggdrasil.Session logged, PlayerProfile existing) {
+    private void acceptThirdParty(Yggdrasil.Session logged, PlayerProfile existing, String loginName) {
         var role = logged.selected();
         if (existing != null && !existing.uuid().equalsIgnoreCase(role.id())) {
             notifications.post("登录角色与现有档案不符。", Notifications.Kind.ERROR);
@@ -772,7 +935,7 @@ final class AccountPane {
                 .filter(profile -> profile.server().equals(logged.server().toString())
                         && profile.uuid().equalsIgnoreCase(role.id())).findFirst().orElse(null) : existing;
         var profile = new PlayerProfile(prior == null ? UUID.randomUUID() : prior.id(),
-                role.name(), role.id(), logged.server().toString());
+                role.name(), role.id(), logged.server().toString(), false, loginName);
         change(() -> {
             profiles.putAndSelect(profile);
             session(profile, logged);
@@ -993,6 +1156,7 @@ final class AccountPane {
                 profiles.delete(profile);
                 sessions.remove(profile.id());
                 microsoftSessions.remove(profile.id());
+                microsoftHeads.remove(profile.id());
                 if (profile.microsoft()) removeMicrosoftToken(profile);
                 if (profile.thirdParty()) removeThirdPartyToken(profile);
             });
@@ -1051,6 +1215,27 @@ final class AccountPane {
                 size / 8, size / 8, size * 3 / 4, size * 3 / 4);
         graphics.drawImage(skin, 40 * scale, 8 * scale, 8 * scale, 8 * scale,
                 size / 16, size / 16, size * 7 / 8, size * 7 / 8);
+    }
+
+    private static void drawProfileListHead(Canvas canvas, Image skin) {
+        double width = canvas.getWidth(), height = canvas.getHeight();
+        double scale = skin.getWidth() / 64;
+        var graphics = canvas.getGraphicsContext2D();
+        graphics.clearRect(0, 0, width, height);
+        graphics.setImageSmoothing(false);
+        graphics.drawImage(skin, 8 * scale, 8 * scale, 8 * scale, 8 * scale,
+                width / 14, height / 14, width * 6 / 7, height * 6 / 7);
+
+        // PCL-CE skips the hat layer on old skins whose unused UV area is a matching opaque color.
+        var pixels = skin.getPixelReader();
+        int hair = pixels.getArgb((int) (41 * scale), (int) (9 * scale));
+        int top = pixels.getArgb(1, 1);
+        int bottom = pixels.getArgb((int) skin.getWidth() - 1, (int) skin.getHeight() - 1);
+        int middle = pixels.getArgb((int) skin.getWidth() - 2, (int) Math.round(skin.getHeight() / 2 - 2));
+        if ((top >>> 24) == 0 || (bottom >>> 24) == 0 || (middle >>> 24) == 0
+                || (top != hair && bottom != hair && middle != hair)) {
+            graphics.drawImage(skin, 40 * scale, 8 * scale, 8 * scale, 8 * scale, 0, 0, width, height);
+        }
     }
 
     private void saveSkin(PlayerProfile profile) {

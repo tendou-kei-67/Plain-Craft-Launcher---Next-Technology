@@ -162,12 +162,14 @@ final class CommunityResourcePage {
             appearance.hideQuilt.addListener((obs, old, value) -> updateQuilt.run());
         }
         category.getItems().setAll(readCategories(kind));
+        PclComboBoxSkin.setUnavailableItems(category, item -> item.layout().equals("header"));
         category.setCellFactory(list -> new ListCell<>() {
             @Override protected void updateItem(Category item, boolean empty) {
                 super.updateItem(item, empty);
                 setText(empty || item == null ? null : item.name());
                 setDisable(!empty && item != null && item.layout().equals("header"));
-                setPadding(new javafx.geometry.Insets(3, 7, 3, !empty && item != null && item.layout().equals("nested") ? 18 : 7));
+                pseudoClassStateChanged(javafx.css.PseudoClass.getPseudoClass("pcl-nested"),
+                        !empty && item != null && "nested".equals(item.layout()));
             }
         });
         version.getItems().setAll(ANY_VERSION, "26.2", "26.1", "1.21.11", "1.21.8", "1.21.4", "1.21.1",

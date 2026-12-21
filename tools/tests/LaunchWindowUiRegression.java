@@ -8,6 +8,7 @@ import io.pclnt.LauncherApp;
 import io.pclnt.minecraft.PlayerProfile;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.concurrent.Callable;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
@@ -24,7 +25,7 @@ import javafx.scene.image.Image;
 import javafx.stage.Stage;
 import javafx.stage.StageStyle;
 
-/** Verifies actual window gating and that cancellation and close stop the child JVM. */
+/** Verifies real window gating, cancellation and lifecycle handling for concurrent game JVMs. */
 public final class LaunchWindowUiRegression {
     public interface Windows extends StdCallLibrary {
         interface WindowVisitor extends StdCallCallback { boolean visit(Pointer window, Pointer data); }
@@ -53,7 +54,7 @@ public final class LaunchWindowUiRegression {
         System.setProperty("pclnt.dataDir", data.toString());
         Files.writeString(data.resolve("appearance.properties"), "LaunchArgumentVisible=1\nLaunchArgumentWindowType=4\n"
                 + "LaunchArgumentTitle=FML custom title\nLaunchRamType=1\nLaunchRamCustom=2\nLaunchFolderSelect="
-                + root.toString().replace('\\', '/') + "\n");
+                + root.toString().replace('\\', '/') + "\nLaunchAdvanceJvm=-Xms24m -Xmx128m -XX:+UseSerialGC\n");
         Platform.startup(() -> Platform.setImplicitExit(false));
         try {
             var stage = fx(() -> {
@@ -119,6 +120,31 @@ public final class LaunchWindowUiRegression {
                 Thread.sleep(350);
                 check(fx(() -> !notice(scene, "已启动 Minecraft") && button(scene, "cancelMinecraftLaunch").isVisible()),
                         "FML splash was mistaken for successful launch");
+                fx(() -> {
+                    var panel = scene.lookup(".launch-loading");
+                    var title = (Label) panel.lookup(".launch-title");
+                    var version = (Label) panel.lookup(".launch-instance");
+                    var bar = panel.lookup(".pcl-launch-progress");
+                    var info = panel.lookup(".launch-status");
+                    var tip = panel.lookup(".launch-trivia");
+                    check(tip != null && tip.isVisible() && tip.getOpacity() == 1
+                            && tip.getLayoutBounds().getHeight() > 0 && tip.getBoundsInParent().getMaxY() <= panel.getLayoutBounds().getHeight()
+                            && !((Label) tip.lookup(".launch-trivia-text")).getText().isBlank(),
+                            "Enabled launch tip did not render in the launcher sidebar");
+                    check("正在启动游戏".equals(title.getText()) && "fixture".equals(version.getText()),
+                            "Launch heading and instance name are missing");
+                    check(panel.lookup(".launch-pickaxe") != null && panel.lookup(".pcl-loading-text") == null,
+                            "The launch pickaxe has a duplicate caption");
+                    check(title.getLayoutY() < version.getLayoutY() && version.getLayoutY() < bar.getLayoutY()
+                            && bar.getLayoutY() < info.getLayoutY(), "Launch panel is out of order");
+                    check(Math.abs(bar.getLayoutBounds().getWidth() - 240) <= 1 && bar.getLayoutBounds().getHeight() == 4,
+                            "Incorrect launch progress bar size");
+                    var labels = info.lookupAll(".label").stream().map(Label.class::cast).map(Label::getText).toList();
+                    check(labels.containsAll(java.util.List.of("当前步骤", "登录方式", "离线登录", "启动进度"))
+                            && labels.stream().anyMatch(value -> value.matches("\\d+\\.\\d{2} %")),
+                            "Missing launch status fields " + labels);
+                    return null;
+                });
                 Files.writeString(show, "show game window");
                 await(() -> notice(scene, "已启动 Minecraft fixture") && scene.lookup("#cancelMinecraftLaunch") == null,
                         "Actual game window was not recognized");
@@ -141,8 +167,9 @@ public final class LaunchWindowUiRegression {
                     check(floating.getWidth() == 40 && floating.getHeight() == 50
                                     && Math.abs(bounds.getMinY() - floating.localToScene(0, 0).getY() - 10) < .25,
                             "Floating button did not reserve the reference's top inset");
-                    var icon = ((javafx.scene.layout.StackPane) disc).getChildren().getLast();
-                    check(icon.getLayoutBounds().getWidth() == 16 && icon.getLayoutBounds().getHeight() == 16,
+                    var artwork = (javafx.scene.layout.StackPane) ((javafx.scene.layout.StackPane) disc).getChildren().getLast();
+                    var icon = artwork.getChildren().getFirst();
+                    check(icon.getLayoutBounds().getWidth() == 18 && icon.getLayoutBounds().getHeight() == 18,
                             "The shutdown icon has the wrong slot size");
                     check(floating.getTooltip().getText().equals("关闭 Minecraft")
                                     && floating.getTooltip().getShowDelay().toMillis() == 1000,
@@ -167,11 +194,99 @@ public final class LaunchWindowUiRegression {
             } finally {
                 if (second.isAlive()) second.destroyForcibly();
             }
+            exerciseConcurrentLaunch(scene, instance);
             fx(() -> { stage.hide(); return null; });
-            System.out.println("Launch cancellation, real window gating, native maximize, floating button geometry and process closure passed");
+            System.out.println("Window gating, cancellation, independent exits and closing both game JVMs passed");
         } finally {
             Platform.exit();
         }
+    }
+
+    private static void exerciseConcurrentLaunch(Scene scene, Path firstInstance) throws Exception {
+        var otherInstance = Files.createDirectory(firstInstance.resolveSibling("fixture-other"));
+        Files.copy(firstInstance.resolve("fixture.jar"), otherInstance.resolve("fixture-other.jar"));
+        Files.writeString(otherInstance.resolve("fixture-other.json"),
+                Files.readString(firstInstance.resolve("fixture.json")).replace("\"id\":\"fixture\"", "\"id\":\"fixture-other\""));
+        var children = new ArrayList<ProcessHandle>();
+        try {
+            prepareFixture(firstInstance, true);
+            var first = startFixture(scene, firstInstance, children);
+            await(() -> scene.lookup("#cancelMinecraftLaunch") == null && button(scene, "playButton").isDisabled(),
+                    "The running instance should remain protected against a duplicate launch");
+
+            chooseInstance(scene, "fixture-other");
+            prepareFixture(otherInstance, false);
+            var pending = startFixture(scene, otherInstance, children);
+            check(fx(() -> first.isAlive() && button(scene, "cancelMinecraftLaunch").isVisible()),
+                    "Starting the second game interrupted the first one");
+            fx(() -> { button(scene, "cancelMinecraftLaunch").fire(); return null; });
+            await(() -> !pending.isAlive() && scene.lookup("#cancelMinecraftLaunch") == null
+                    && !button(scene, "playButton").isDisabled(), "Second launch did not cancel");
+            check(fx(() -> first.isAlive() && button(scene, "closeMinecraftFloat").getParent().isVisible()),
+                    "Canceling the second launch stopped the first game or hid its close button");
+
+            prepareFixture(otherInstance, true);
+            var other = startFixture(scene, otherInstance, children);
+            await(() -> scene.lookup("#cancelMinecraftLaunch") == null && first.isAlive() && other.isAlive(),
+                    "Two distinct instances did not reach the running state together");
+
+            Files.createFile(firstInstance.resolve("fixture.end"));
+            chooseInstance(scene, "fixture");
+            await(() -> !first.isAlive() && !button(scene, "playButton").isDisabled(),
+                    "Exiting the first instance did not release its launch controls");
+            check(fx(() -> other.isAlive() && button(scene, "closeMinecraftFloat").getParent().isVisible()),
+                    "Exiting the first instance affected the second game");
+
+            prepareFixture(firstInstance, true);
+            var restarted = startFixture(scene, firstInstance, children);
+            await(() -> scene.lookup("#cancelMinecraftLaunch") == null && restarted.isAlive() && other.isAlive(),
+                    "Restarting the first instance interrupted the second game");
+            fx(() -> { button(scene, "closeMinecraftFloat").fire(); return null; });
+            await(() -> !other.isAlive() && !restarted.isAlive()
+                            && !button(scene, "closeMinecraftFloat").getParent().isVisible()
+                            && !button(scene, "playButton").isDisabled(),
+                    "The close button did not stop both game JVMs and restore the launch controls");
+        } finally {
+            children.stream().filter(ProcessHandle::isAlive).forEach(ProcessHandle::destroyForcibly);
+        }
+    }
+
+    private static void prepareFixture(Path instance, boolean ready) throws Exception {
+        for (String file : new String[]{"fixture.pid", "fixture.splash", "fixture.splash-shown", "fixture.ready", "fixture.end"}) {
+            Files.deleteIfExists(instance.resolve(file));
+        }
+        Files.createFile(instance.resolve("fixture.splash"));
+        if (ready) Files.createFile(instance.resolve("fixture.ready"));
+    }
+
+    private static ProcessHandle startFixture(Scene scene, Path instance, ArrayList<ProcessHandle> children) throws Exception {
+        fx(() -> {
+            check(!button(scene, "playButton").isDisabled(), "Unable to launch " + instance.getFileName());
+            button(scene, "playButton").fire();
+            return null;
+        });
+        var pid = instance.resolve("fixture.pid");
+        await(() -> Files.exists(pid), "The game JVM did not start for " + instance.getFileName());
+        var child = fixtureProcess(pid);
+        children.add(child);
+        return child;
+    }
+
+    private static void chooseInstance(Scene scene, String name) throws Exception {
+        fx(() -> {
+            var select = scene.lookup("#versionButtons").lookupAll(".button").stream().map(Button.class::cast)
+                    .filter(item -> item.getText().equals("版本选择")).findFirst().orElseThrow();
+            select.fire();
+            return null;
+        });
+        await(() -> {
+            var row = scene.getRoot().lookupAll(".instance-row .help-row").stream().map(Button.class::cast)
+                    .filter(item -> item.getAccessibleText().startsWith(name + " ")).findFirst();
+            row.ifPresent(Button::fire);
+            return row.isPresent();
+        }, "Could not select " + name + " from the instance list");
+        await(() -> scene.lookup("#playButton") != null && ((Label) scene.lookup("#versionCaption")).getText().equals(name),
+                "Selecting " + name + " did not return to the launch page");
     }
 
     private static void chooseJavaExecutable(Scene scene, boolean console) throws Exception {
@@ -274,6 +389,8 @@ public final class LaunchWindowUiRegression {
             Files.createFile(Path.of("fixture.splash-shown"));
             while (!Files.exists(Path.of("fixture.ready"))) Thread.sleep(100);
             java.awt.EventQueue.invokeAndWait(() -> window.setTitle("Minecraft Fixture"));
+            while (!Files.exists(Path.of("fixture.end"))) Thread.sleep(100);
+            java.awt.EventQueue.invokeAndWait(window::dispose);
         }
     }
 }

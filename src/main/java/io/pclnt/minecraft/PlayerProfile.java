@@ -3,7 +3,11 @@ package io.pclnt.minecraft;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 
-public record PlayerProfile(UUID id, String name, String uuid, String server, boolean microsoft) {
+public record PlayerProfile(UUID id, String name, String uuid, String server, boolean microsoft, String loginName) {
+    public PlayerProfile(UUID id, String name, String uuid, String server, boolean microsoft) {
+        this(id, name, uuid, server, microsoft, "");
+    }
+
     public PlayerProfile(UUID id, String name, String uuid) {
         this(id, name, uuid, "", false);
     }
@@ -18,6 +22,7 @@ public record PlayerProfile(UUID id, String name, String uuid, String server, bo
         }
         server = server == null || server.isBlank() ? "" : Yggdrasil.server(server).toString();
         if (microsoft && !server.isEmpty()) throw new IllegalArgumentException("档案验证类型冲突");
+        loginName = server.isEmpty() || loginName == null ? "" : loginName;
     }
 
     public boolean thirdParty() { return !server.isEmpty(); }

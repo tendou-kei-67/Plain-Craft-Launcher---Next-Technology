@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+<?import javafx.geometry.Insets?>
+<BorderPane fx:id="serverDetail" minWidth="0" minHeight="0" prefWidth="864" prefHeight="466"
+            stylesheets="@server-detail.css" styleClass="sd-preview" xmlns="http://javafx.com/javafx/21" xmlns:fx="http://javafx.com/fxml/1">
+  <center>
+    <ScrollPane fitToWidth="true" hbarPolicy="NEVER" styleClass="section-scroll">
+      <content>
+        <VBox fx:id="body" minWidth="0" spacing="14">
+          <padding><Insets top="18" right="20" bottom="20" left="20"/></padding>
+          <HBox fx:id="columns" minWidth="0" spacing="14">
+            <VBox fx:id="left" minWidth="0" spacing="14" HBox.hgrow="ALWAYS">
+              <VBox fx:id="loadCard" minWidth="0" styleClass="pcl-card, sd-card" VBox.vgrow="ALWAYS">
+                <HBox alignment="CENTER_LEFT" spacing="6">
+                  <Label styleClass="card-title" text="实时负载"/>
+                  <Region HBox.hgrow="ALWAYS"/>
+                  <Label fx:id="range" styleClass="sd-note" text="最近 60 秒"/>
+                  <Button fx:id="chartSettings" styleClass="sd-gear" text="⚙" accessibleText="图表设置"/>
+                </HBox>
+                <StackPane fx:id="plot" minHeight="124" prefHeight="164" minWidth="0" VBox.vgrow="ALWAYS" styleClass="sd-plot"/>
+                <HBox fx:id="legend" minHeight="34" alignment="CENTER_LEFT" spacing="4">
+                  <Label text="CPU"/><Label styleClass="sd-accent" text="—"/><Label text="JVM 内存"/><Label styleClass="sd-accent" text="—"/>
+                </HBox>
+              </VBox>
+              <VBox fx:id="operationCard" minWidth="0" styleClass="pcl-card, sd-card">
+                <HBox fx:id="editRow" alignment="CENTER_LEFT" spacing="7" minWidth="0">
+                  <VBox fx:id="timerBox" spacing="2" minWidth="100" maxHeight="-Infinity" HBox.hgrow="ALWAYS">
+                    <Label text="运行时长" styleClass="sd-note"/>
+                    <Label fx:id="uptime" styleClass="sd-accent, sd-uptime" text="未启动"/>
+                  </VBox>
+                  <FlowPane fx:id="edits" alignment="CENTER_RIGHT" hgap="6" vgap="6" prefWrapLength="304" minWidth="0">
+                    <Button fx:id="rename" styleClass="outline-button, sd-small" text="修改名称"/>
+                    <Button fx:id="editMotd" styleClass="outline-button, sd-small" text="修改 MOTD"/>
+                    <Button fx:id="editMax" styleClass="outline-button, sd-small" text="修改最大在线玩家数量"/>
+                  </FlowPane>
+                </HBox>
+              </VBox>
+            </VBox>
+            <VBox fx:id="infoCard" styleClass="pcl-card, sd-card" prefWidth="364" minWidth="0" spacing="10">
+              <Label styleClass="card-title" text="基础信息"/>
+              <GridPane fx:id="facts" hgap="10" vgap="6" minWidth="0" VBox.vgrow="ALWAYS">
+                <columnConstraints><ColumnConstraints minWidth="-Infinity"/><ColumnConstraints minWidth="0" hgrow="ALWAYS"/></columnConstraints>
+                <Label text="服务器名称：" GridPane.rowIndex="0" styleClass="sd-key"/>
+                <Label fx:id="serverName" text="—" minWidth="0" maxWidth="Infinity" GridPane.rowIndex="0" GridPane.columnIndex="1"/>
+                <Label text="服务端类型：" GridPane.rowIndex="1" styleClass="sd-key"/>
+                <Label fx:id="type" text="—" minWidth="0" maxWidth="Infinity" GridPane.rowIndex="1" GridPane.columnIndex="1"/>
+                <Label text="状态：" GridPane.rowIndex="2" styleClass="sd-key"/>
+                <Label fx:id="status" text="关闭" minWidth="0" maxWidth="Infinity" GridPane.rowIndex="2" GridPane.columnIndex="1"/>
+                <Label text="最大在线玩家数量：" GridPane.rowIndex="3" styleClass="sd-key"/>
+                <Label fx:id="players" text="—" minWidth="0" maxWidth="Infinity" GridPane.rowIndex="3" GridPane.columnIndex="1"/>
+                <Label text="分配内存：" GridPane.rowIndex="4" styleClass="sd-key"/>
+                <Label fx:id="memory" text="—" minWidth="0" maxWidth="Infinity" GridPane.rowIndex="4" GridPane.columnIndex="1"/>
+                <Label text="服务器连接地址：" GridPane.rowIndex="5" styleClass="sd-key"/>
+                <HBox alignment="CENTER_LEFT" minWidth="0" GridPane.rowIndex="5" GridPane.columnIndex="1">
+                  <Label fx:id="address" text="127.0.0.1:25565" minWidth="0" maxWidth="Infinity" HBox.hgrow="ALWAYS"/>
+                  <Button fx:id="editAddress" styleClass="sd-gear" text="⚙" accessibleText="设置服务器连接地址"/>
+                </HBox>
+                <Label text="TPS：" GridPane.rowIndex="6" styleClass="sd-key"/>
+                <Label fx:id="tps" text="—" minWidth="0" maxWidth="Infinity" GridPane.rowIndex="6" GridPane.columnIndex="1"/>
+                <Label text="玩家平均延迟：" GridPane.rowIndex="7" styleClass="sd-key"/>
+                <Label fx:id="latency" text="—" minWidth="0" maxWidth="Infinity" GridPane.rowIndex="7" GridPane.columnIndex="1"/>
+                <Label text="Minecraft 版本号：" GridPane.rowIndex="8" styleClass="sd-key"/>
+                <Label fx:id="version" text="—" minWidth="0" maxWidth="Infinity" GridPane.rowIndex="8" GridPane.columnIndex="1"/>
+              </GridPane>
+              <HBox spacing="10" alignment="CENTER">
+                <HBox styleClass="sd-pill" HBox.hgrow="ALWAYS" prefWidth="130" alignment="CENTER">
+                  <Button fx:id="restart" text="重启服务器" HBox.hgrow="ALWAYS" maxWidth="Infinity"/>
+                  <Region styleClass="sd-divider"/>
+                  <Button fx:id="restartMenu" text="⌄" styleClass="sd-arrow" accessibleText="更多重启服务器操作"/>
+                </HBox>
+                <HBox styleClass="sd-pill" HBox.hgrow="ALWAYS" prefWidth="130" alignment="CENTER">
+                  <Button fx:id="toggle" text="开启服务器" HBox.hgrow="ALWAYS" maxWidth="Infinity"/>
+                  <Region styleClass="sd-divider"/>
+                  <Button fx:id="toggleMenu" text="⌄" styleClass="sd-arrow" accessibleText="更多开启服务器操作"/>
+                </HBox>
+              </HBox>
+              <FlowPane fx:id="files" alignment="CENTER" hgap="5" vgap="6" prefWrapLength="336">
+                <Button fx:id="folder" styleClass="outline-button, sd-file" text="服务器文件夹"/>
+                <Button fx:id="mods" styleClass="outline-button, sd-file" text="服务器 Mods 文件夹"/>
+                <Button fx:id="config" styleClass="outline-button, sd-file" text="服务器配置文件"/>
+              </FlowPane>
+            </VBox>
+          </HBox>
+          <VBox fx:id="consoleCard" styleClass="pcl-card, sd-card" spacing="10" minWidth="0">
+            <Label styleClass="card-title" text="实时服务器控制台"/>
+            <ListView fx:id="console" minWidth="0" prefHeight="224" styleClass="sd-console"/>
+            <HBox alignment="CENTER_LEFT" spacing="10">
+              <TextField fx:id="command" minWidth="0" styleClass="account-input" promptText="输入命令，按 / 查看建议，Tab 补全，Enter 发送" HBox.hgrow="ALWAYS"/>
+              <Button fx:id="send" text="发送" prefWidth="76" styleClass="outline-button, accent-button"/>
+            </HBox>
+          </VBox>
+        </VBox>
+      </content>
+    </ScrollPane>
+  </center>
+</BorderPane>

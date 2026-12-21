@@ -16,15 +16,27 @@ import javafx.util.Duration;
 
 /** The original pickaxe strike, including the two particles from MyLoading. */
 final class PclLoading extends VBox {
-    private final Label message = new Label();
+    PclLoading() {
+        this(null);
+    }
 
     PclLoading(String text) {
         setAlignment(Pos.CENTER);
         setSpacing(10);
         getStyleClass().add("pcl-loading");
-        var axe = new Label();
-        axe.getStyleClass().add("pcl-loading-axe");
-        PclArtwork.setIcon(axe, "loading-pickaxe", 35, 35);
+        javafx.scene.Node axe;
+        if (text == null) {
+            axe = PclArtwork.outlinedPickaxe();
+            getStyleClass().add("launch-pickaxe-box");
+            setMinHeight(50);
+            setPrefHeight(50);
+            setMaxHeight(50);
+        } else {
+            var icon = new Label();
+            icon.getStyleClass().add("pcl-loading-axe");
+            PclArtwork.setIcon(icon, "loading-pickaxe", 35, 35);
+            axe = icon;
+        }
         axe.setManaged(false);
         axe.resizeRelocate(10, 6, 35, 35);
         // MyLoading.xaml puts the axis near the handle end, in the path's local coordinates.
@@ -38,10 +50,13 @@ final class PclLoading extends VBox {
         artwork.setMinSize(60, 47);
         artwork.setPrefSize(60, 47);
         artwork.setMaxSize(60, 47);
-        message.setText(text);
-        message.setWrapText(true);
-        message.getStyleClass().add("pcl-loading-text");
-        getChildren().addAll(artwork, message);
+        getChildren().add(artwork);
+        if (text != null) {
+            var message = new Label(text);
+            message.setWrapText(true);
+            message.getStyleClass().add("pcl-loading-text");
+            getChildren().add(message);
+        }
         var motion = new Timeline(
                 new KeyFrame(Duration.ZERO, new KeyValue(swing.angleProperty(), 55),
                         new KeyValue(left.opacityProperty(), 0), new KeyValue(right.opacityProperty(), 0),

@@ -5,7 +5,7 @@
     <modelVersion>4.0.0</modelVersion>
     <groupId>io.pclnt</groupId>
     <artifactId>pcl-nt</artifactId>
-    <version>0.0.1-Alpha.2</version>
+    <version>0.0.1-Alpha.2.8</version>
     <name>PCL-NT</name>
     <description>Plain Craft Launcher - New Technology</description>
 
@@ -99,6 +99,21 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>
                 <version>3.14.1</version>
+                <executions>
+                    <execution>
+                        <id>default-compile</id>
+                        <configuration><excludes><exclude>io/pclnt/probe/**</exclude></excludes></configuration>
+                    </execution>
+                    <execution>
+                        <id>server-probe</id>
+                        <phase>compile</phase>
+                        <goals><goal>compile</goal></goals>
+                        <configuration>
+                            <release>8</release>
+                            <includes><include>io/pclnt/probe/ServerProbe.java</include></includes>
+                        </configuration>
+                    </execution>
+                </executions>
             </plugin>
             <plugin>
                 <groupId>org.openjfx</groupId>

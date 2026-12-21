@@ -40,7 +40,6 @@ final class HelpPage {
     private static final System.Logger LOG = System.getLogger(HelpPage.class.getName());
     private static final int MAX_IMAGE_BYTES = 8 * 1024 * 1024;
     private static final java.util.concurrent.Executor IMAGE_LOADERS = Executors.newFixedThreadPool(4, Thread.ofVirtual().factory());
-    private final ViewTransition pages;
     private final HostServices links;
     private final Consumer<Article> showArticle;
     private final Runnable backToIndex;
@@ -51,8 +50,7 @@ final class HelpPage {
 
     record Article(String title, ScrollPane view, Runnable back) {}
 
-    HelpPage(ViewTransition pages, HostServices links, Consumer<Article> showArticle, Runnable backToIndex) {
-        this.pages = pages;
+    HelpPage(HostServices links, Consumer<Article> showArticle, Runnable backToIndex) {
         this.links = links;
         this.showArticle = showArticle;
         this.backToIndex = backToIndex;
@@ -61,19 +59,26 @@ final class HelpPage {
         search.getStyleClass().addAll("account-input", "help-search");
         search.textProperty().addListener((observable, before, after) -> updateResults());
         index = scroll(search, results);
-        reload();
     }
 
-    void show() {
+    void show(ViewTransition pages) {
+        if (topics == null) reload();
+        if (results.getChildren().isEmpty()) updateResults();
         pages.show(index);
     }
 
-    void refresh() {
+    Button homeRow(String id) {
+        if (topics == null) reload();
+        var topic = topics.get(id);
+        return topic == null ? null : row(topic);
+    }
+
+    void refresh(ViewTransition pages) {
         reload();
         search.clear();
         updateResults();
         index.setVvalue(0);
-        show();
+        show(pages);
     }
 
     private void reload() {
@@ -93,7 +98,6 @@ final class HelpPage {
             topics = Map.of();
             LOG.log(System.Logger.Level.WARNING, "Could not load the bundled help catalog", exception);
         }
-        updateResults();
     }
 
     private void updateResults() {
