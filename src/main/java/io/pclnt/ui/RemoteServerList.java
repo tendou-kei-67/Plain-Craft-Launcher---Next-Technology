@@ -35,6 +35,8 @@ final class RemoteServerList {
     private final Map<String,Saved> saved = new LinkedHashMap<>();
     private final Map<String,PanelClient> clients = new HashMap<>();
     private final Map<String,Map<String,Object>> views = new HashMap<>();
+    private final Map<String,Long> iconRefresh = new HashMap<>();
+    private final java.util.concurrent.Semaphore iconSlots = new java.util.concurrent.Semaphore(3);
     private final Set<String> busy = new HashSet<>();
     private final Timeline polling;
     private boolean disposed;
@@ -176,6 +178,7 @@ final class RemoteServerList {
     private void rebuild() throws IOException {
         rows.getChildren().clear();
         views.clear();
+        iconRefresh.clear();
         empty.setVisible(saved.isEmpty());
         for (var entry : saved.entrySet()) {
             String key=entry.getKey();
@@ -184,7 +187,8 @@ final class RemoteServerList {
             Node row=loader.load();
             var fields=loader.getNamespace();
             views.put(key,fields);
-            ((ImageView)fields.get("icon")).setImage(PclArtwork.image("reference-icons/Duke-B.png"));
+            ((ImageView)fields.get("icon")).setImage(PclArtwork.image("reference-icons/Duke-"
+                    + ((s.item.id().hashCode()&1)==0?"A":"B") + ".png"));
             ((Label)fields.get("directory11")).setText(URI.create(s.endpoint).getAuthority());
             LocalServerPage.metric((Label)fields.get("directory"),s.endpoint,"lucide/server");
             var open=(Button)fields.get("openServer");
@@ -225,6 +229,22 @@ final class RemoteServerList {
     private void paint(String key,Item item,String state) {
         var fields=views.get(key);
         if (fields==null) return;
+        var record=saved.get(key);
+        var client=record==null?null:clients.get(record.endpoint);
+        if(client==null)iconRefresh.remove(key);
+        else if(System.currentTimeMillis()>=iconRefresh.getOrDefault(key,0L)){
+            iconRefresh.put(key,System.currentTimeMillis()+60_000);
+            async(()->{
+                iconSlots.acquire();
+                try{
+                    var bytes=client.icon(item.id());
+                    return bytes==null?null:ServerIcons.image(bytes,50);
+                }finally{iconSlots.release();}
+            },image->{
+                if(image!=null&&!image.isError()&&views.get(key)==fields&&clients.get(record.endpoint)==client)
+                    ((ImageView)fields.get("icon")).setImage(image);
+            },ignored->{ /* Older hosts may have no server icon. Keep the current image. */ });
+        }
         ((Label)fields.get("name")).setText(item.name());
         ((Label)fields.get("description")).setText("远程");
         ((Label)fields.get("type")).setText(item.type());
@@ -237,7 +257,7 @@ final class RemoteServerList {
         status.pseudoClassStateChanged(PseudoClass.getPseudoClass("running"),live);
         var start=(Button)fields.get("startServer");
         var stop=(Button)fields.get("stopServer");
-        start.setText(offline?"连接":"启动");
+        ServerStartGraphic.update(start,state.equals("启动中"),offline?"连接":"启动");
         start.setVisible(!live);
         start.setDisable(!offline && !state.equals("未开启"));
         stop.setVisible(live);

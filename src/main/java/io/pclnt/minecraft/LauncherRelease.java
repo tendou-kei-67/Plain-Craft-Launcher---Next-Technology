@@ -21,8 +21,9 @@ public enum LauncherRelease {
     LINUX_ARM64("Linux ARM64", "linux-aarch64", "linux-arm64", "ubuntu-debian", "arch-linux");
 
     private static final String REPOSITORY = "tendou-kei-67/Plain-Craft-Launcher---Next-Technology";
+    public static final String REPOSITORY_URL = "https://github.com/" + REPOSITORY;
     private static final URI LATEST = URI.create("https://api.github.com/repos/" + REPOSITORY + "/releases/latest");
-    private static final String ASSETS = "https://github.com/" + REPOSITORY + "/releases/download/";
+    private static final String ASSETS = REPOSITORY_URL + "/releases/download/";
     private final String title;
     private final List<String> suffixes;
 

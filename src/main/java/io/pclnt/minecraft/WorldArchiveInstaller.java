@@ -26,6 +26,55 @@ public final class WorldArchiveInstaller {
 
     private WorldArchiveInstaller() {}
 
+    /** Import only validated worlds, publishing whole folders without overwriting existing saves. */
+    public static List<Path> importLocal(Path source, Path destination, boolean bedrock)
+            throws IOException, InterruptedException {
+        if (!Files.isDirectory(destination, NOFOLLOW_LINKS) || source.getFileName() == null)
+            throw new IOException("存档目录不可用");
+        var saves = destination.toRealPath();
+        String name = source.getFileName().toString();
+        try (var staging = new Staging(saves)) {
+            Map<Path, String> prepared;
+            if (Files.isRegularFile(source, NOFOLLOW_LINKS)) {
+                prepared = prepare(source, staging.directory, name.replaceFirst("(?i)[.](zip|mcworld)$", ""), bedrock);
+            } else {
+                if (!Files.isDirectory(source, NOFOLLOW_LINKS) || saves.startsWith(source.toRealPath())
+                        || !Files.isRegularFile(source.resolve("level.dat"), NOFOLLOW_LINKS))
+                    throw new IOException("请选择包含 level.dat 的存档文件夹");
+                Path world = Files.createDirectory(staging.directory.resolve("save"));
+                WorldSave.withSaveLock(source, () -> {
+                    try (var paths = Files.walk(source)) {
+                        for (var it = paths.iterator(); it.hasNext();) {
+                            if (Thread.currentThread().isInterrupted()) throw new java.io.InterruptedIOException("导入已取消");
+                            var entry = it.next();
+                            if (entry.equals(source) || entry.equals(source.resolve("session.lock"))) continue;
+                            var target = world.resolve(source.relativize(entry));
+                            if (Files.isDirectory(entry, NOFOLLOW_LINKS)) Files.createDirectory(target);
+                            else if (Files.isRegularFile(entry, NOFOLLOW_LINKS)) Files.copy(entry, target, NOFOLLOW_LINKS);
+                            else throw new IOException("存档中包含链接或特殊文件");
+                        }
+                    }
+                    return null;
+                });
+                validateWorld(world, bedrock);
+                prepared = Map.of(world, ResourceDestination.suggestedName(Kind.WORLD, name));
+            }
+            for (var label : prepared.values()) {
+                if (label.startsWith(".") || label.length() > 74 || label.matches(
+                        "(?i)mods|plugins|config|libraries|versions|logs|resourcepacks|datapacks|crash-reports|backups|cache|worlds"))
+                    throw new IOException("请更换存档名称后再导入：" + label);
+            }
+            return publish(prepared, saves);
+        }
+    }
+
+    private static void validateWorld(Path world, boolean bedrock) throws IOException {
+        if (bedrock) {
+            if (!Files.isDirectory(world.resolve("db"), NOFOLLOW_LINKS) || Files.size(world.resolve("level.dat")) < 8)
+                throw new IOException("无法识别基岩版存档");
+        } else WorldSave.read(world);
+    }
+
     public static List<Path> install(CommunityResources resources, File file, Path archiveName)
             throws IOException, InterruptedException {
         Path filename = archiveName.getFileName();
@@ -37,7 +86,7 @@ public final class WorldArchiveInstaller {
             resources.download(file, archive);
             TaskIo.stage("world-download", "下载世界文件", 1, 1);
             TaskIo.stage("world-install", "安装世界", 0, 1);
-            var prepared = prepare(archive, staging.directory, suggested);
+            var prepared = prepare(archive, staging.directory, suggested, false);
             checkInterrupted();
             var installed = publish(prepared, saves);
             TaskIo.stage("world-install", "安装世界", 1, 1);
@@ -45,7 +94,7 @@ public final class WorldArchiveInstaller {
         }
     }
 
-    private static Map<Path, String> prepare(Path archive, Path directory, String suggested)
+    private static Map<Path, String> prepare(Path archive, Path directory, String suggested, boolean bedrock)
             throws IOException, InterruptedException {
         try (var zip = new ZipFile(archive.toFile())) {
             if (zip.size() > MAX_ENTRIES) throw new IOException("世界压缩包包含过多文件");
@@ -62,7 +111,7 @@ public final class WorldArchiveInstaller {
                 int separator = name.lastIndexOf('/') + 1;
                 if (name.substring(separator).equals("level.dat")) roots.add(name.substring(0, separator));
             }
-            if (roots.isEmpty()) throw new IOException("压缩包中没有找到 Java 版世界存档（level.dat）");
+            if (roots.isEmpty()) throw new IOException("压缩包中没有找到世界存档（level.dat）");
             roots.sort(Comparator.comparingInt(String::length));
             // A nested copy or backup inside a save belongs to that save, not a second installation.
             var worlds = new ArrayList<String>();
@@ -75,7 +124,7 @@ public final class WorldArchiveInstaller {
             for (var root : worlds) {
                 Path world = Files.createDirectory(directory.resolve("save-" + prepared.size()));
                 remaining = extract(zip, files, root, world, remaining);
-                WorldSave.read(world);
+                validateWorld(world, bedrock);
                 String label = root.isEmpty() ? suggested : Path.of(root.substring(0, root.length() - 1)).getFileName().toString();
                 prepared.put(world, ResourceDestination.suggestedName(Kind.WORLD, label));
             }

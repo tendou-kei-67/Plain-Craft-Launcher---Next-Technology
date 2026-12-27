@@ -40,6 +40,7 @@ final class InstanceSaveInfoPage {
     private final Notifications notifications;
     private final BooleanSupplier busy;
     private final Consumer<Boolean> writing;
+    private final ServerAdmin server;
     private final SimpleBooleanProperty updating = new SimpleBooleanProperty();
     private final SimpleBooleanProperty datapacksSupported = new SimpleBooleanProperty();
     private final VBox cards = new VBox(15);
@@ -47,6 +48,12 @@ final class InstanceSaveInfoPage {
 
     InstanceSaveInfoPage(Path world, HostServices links, Notifications notifications, BooleanSupplier busy,
                          Consumer<Boolean> writing) {
+        this(world, links, notifications, busy, writing, null);
+    }
+
+    InstanceSaveInfoPage(Path world, HostServices links, Notifications notifications, BooleanSupplier busy,
+                         Consumer<Boolean> writing, ServerAdmin server) {
+        this.server = server;
         this.world = world;
         this.links = links;
         this.notifications = notifications;
@@ -171,7 +178,7 @@ final class InstanceSaveInfoPage {
     private void save(WorldSave.Settings settings, String name) {
         if (updating.get()) return;
         if (busy.getAsBoolean()) {
-            notifications.post("请等待当前游戏、安装或补全任务结束。", Notifications.Kind.INFO);
+            notifications.post(server == null ? "请等待当前游戏、安装或补全任务结束。" : "请先关闭服务器并等待其他操作完成。", Notifications.Kind.INFO);
             refresh();
             return;
         }
@@ -179,7 +186,12 @@ final class InstanceSaveInfoPage {
         writing.accept(true);
         var task = new Task<Void>() {
             @Override protected Void call() throws Exception {
-                WorldSave.update(world, settings);
+                if (server == null) WorldSave.update(world, settings);
+                else server.writeResources(() -> {
+                    if (server.hasProcess()) throw new java.io.IOException("请先关闭服务器，再修改存档设置。");
+                    WorldSave.update(world, settings);
+                    return null;
+                });
                 return null;
             }
         };

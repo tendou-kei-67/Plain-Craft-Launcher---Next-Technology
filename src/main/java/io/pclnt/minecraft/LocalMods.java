@@ -58,8 +58,11 @@ public final class LocalMods {
     }
 
     public static Path folder(Path game, Kind kind, boolean create) throws IOException {
+        if (kind == Kind.DATAPACK && !game.toAbsolutePath().normalize().equals(game.toRealPath()))
+            throw new IOException("存档路径已更改，请刷新后重试");
         var path = game.toRealPath().resolve(switch (kind) {
             case MOD -> "mods";
+            case DATAPACK -> "datapacks";
             case RESOURCEPACK -> "resourcepacks";
             case SHADER -> "shaderpacks";
             default -> throw new IllegalArgumentException("Unsupported resource type");
@@ -82,6 +85,7 @@ public final class LocalMods {
         try (var paths = Files.newDirectoryStream(directory)) {
             for (var path : paths) {
                 if (Thread.interrupted()) throw new InterruptedException();
+                if (path.getFileName().toString().startsWith(".pcl-")) continue;
                 try {
                     if (kind != Kind.MOD && Files.isDirectory(path, NOFOLLOW_LINKS)) result.add(readDirectory(path, kind));
                     else if (supported(path, kind) && Files.isRegularFile(path, NOFOLLOW_LINKS)) result.add(readArchive(path, kind));
@@ -122,6 +126,9 @@ public final class LocalMods {
     private static Archive readDirectory(Path path, Kind kind) throws IOException {
         var attrs = Files.readAttributes(path, BasicFileAttributes.class, NOFOLLOW_LINKS);
         var metadata = path.resolve("pack.mcmeta");
+        boolean disabled = !Files.exists(metadata, NOFOLLOW_LINKS)
+                && Files.isRegularFile(path.resolve("pack.mcmeta.disabled"), NOFOLLOW_LINKS);
+        if (disabled) metadata = path.resolve("pack.mcmeta.disabled");
         var key = new DirectoryKey(attrs.fileKey());
         try {
             String data = null;
@@ -131,7 +138,8 @@ public final class LocalMods {
                 }
             }
             var info = packInfo(kind, data, Files.isRegularFile(path.resolve("pack.png"), NOFOLLOW_LINKS));
-            return new Archive(path, attrs.size(), attrs.creationTime(), attrs.lastModifiedTime(), key, State.ENABLED, List.of(info), "");
+            return new Archive(path, attrs.size(), attrs.creationTime(), attrs.lastModifiedTime(), key,
+                    disabled ? State.DISABLED : State.ENABLED, List.of(info), "");
         } catch (IOException | RuntimeException unreadable) {
             return new Archive(path, attrs.size(), attrs.creationTime(), attrs.lastModifiedTime(), key,
                     State.UNAVAILABLE, List.of(), Objects.requireNonNullElse(unreadable.getMessage(), "无法读取资源元数据"));
@@ -142,7 +150,7 @@ public final class LocalMods {
         var pack = data == null ? null : JsonParser.parseString(data).getAsJsonObject().getAsJsonObject("pack");
         String description = pack == null ? "" : text(pack.get("description"), 0);
         String name = pack == null ? "" : field(pack, "name");
-        if (name.isBlank()) name = kind == Kind.SHADER ? "未识别光影包" : "未识别资源包";
+        if (name.isBlank()) name = kind == Kind.SHADER ? "未识别光影包" : kind == Kind.DATAPACK ? "未识别数据包" : "未识别资源包";
         return new Component("", name, "", description, icon ? "pack.png" : "");
     }
 
@@ -301,8 +309,16 @@ public final class LocalMods {
     }
 
     public static Batch setEnabled(Path game, List<Archive> archives, boolean enabled) throws IOException, InterruptedException {
-        return modify(game, Kind.MOD, archives, (path, archive) -> {
+        return setEnabled(game, Kind.MOD, archives, enabled);
+    }
+
+    public static Batch setEnabled(Path game, Kind kind, List<Archive> archives, boolean enabled) throws IOException, InterruptedException {
+        return modify(game, kind, archives, (path, archive) -> {
             if (archive.state() != (enabled ? State.DISABLED : State.ENABLED)) return false;
+            if (archive.unpacked()) {
+                setPackDirectoryEnabled(path, enabled);
+                return true;
+            }
             String name = archive.fileName();
             if (!enabled && Files.exists(path.resolveSibling(name + ".old"), NOFOLLOW_LINKS)) {
                 throw new java.nio.file.FileAlreadyExistsException(name + ".old");
@@ -310,6 +326,14 @@ public final class LocalMods {
             Files.move(path, path.resolveSibling(enabled ? activeName(name) : name + ".disabled"));
             return true;
         });
+    }
+
+    // Minecraft still loads a directory with a .disabled suffix. Hide its pack descriptor instead.
+    public static void setPackDirectoryEnabled(Path path, boolean enabled) throws IOException {
+        Path source = path.resolve(enabled ? "pack.mcmeta.disabled" : "pack.mcmeta");
+        if (!Files.isDirectory(path, NOFOLLOW_LINKS) || !Files.isRegularFile(source, NOFOLLOW_LINKS))
+            throw new IOException("缺少资源描述文件");
+        Files.move(source, path.resolve(enabled ? "pack.mcmeta" : "pack.mcmeta.disabled"));
     }
 
     public static Batch remove(Path game, Kind kind, List<Archive> archives, boolean permanently) throws IOException, InterruptedException {

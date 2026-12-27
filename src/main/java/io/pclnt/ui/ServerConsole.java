@@ -156,6 +156,7 @@ final class ServerConsole {
         popup.hide();input.setText(value+" ");input.end();input.requestFocus();
     }
 
+    java.util.function.Consumer<String> sensitive;
     private void send() {
         var child=session.get();
         String value=input.getText().strip().replaceFirst("^/","").strip();
@@ -165,6 +166,11 @@ final class ServerConsole {
         if(recent.size()>80)recent.removeFirst();
         input.clear();input.requestFocus();
         follow=true;
+        String verb=value.split("\\s+",2)[0].toLowerCase(Locale.ROOT).replaceFirst("^.*:","");
+        if(sensitive!=null&&!Set.of("list","help","say","tps","version","seed","time","weather","save-all").contains(verb)){
+            sensitive.accept(value);
+            return;
+        }
         Thread.startVirtualThread(()->{
             try {child.send(value);}
             catch(Exception e){Platform.runLater(()->notifications.post("命令发送失败："+e.getMessage(),Notifications.Kind.ERROR));}

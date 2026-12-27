@@ -115,6 +115,7 @@ public final class ServerProbe implements Runnable {
                     int found = 0;
                     for (Object player : players) {
                         int ms = ping(player);
+                        reportPlayer(player,ms);
                         if (ms >= 0) { total += ms; found++; }
                     }
                     if (found == count && count > 0) delay = (double)total/count;
@@ -125,4 +126,20 @@ public final class ServerProbe implements Runnable {
                     rate + " " + count + " " + delay);
         }
     }
+
+    private void reportPlayer(Object player,int ping) {
+        Object profile=call(player,"getGameProfile","method_7334","m_36316_");
+        Object name=call(profile,"getName","name");
+        if(name==null)name=call(player,"getName");
+        if(name==null||!name.toString().matches("[A-Za-z0-9_]{1,16}"))return;
+        Object uuid=call(player,"getUniqueId","getUUID","getUuid","method_5667","m_20148_");
+        Object location=call(player,"getLocation");
+        Object entity=location==null?player:location;
+        Object mode=call(player,"getGameMode","gameMode");
+        if(mode==null)mode=call(field(player,"gameMode","interactionManager","field_13974"),"getGameMode","getGameModeForPlayer","method_14257");
+        pipe.println(prefix+"player "+name+" "+uuid+" "+ping+" "+String.valueOf(mode).replace(' ','_')+" "+
+            coord(call(entity,"getX","method_23317","m_20185_"))+" "+coord(call(entity,"getY","method_23318","m_20186_"))+" "+
+            coord(call(entity,"getZ","method_23321","m_20189_"))+" "+call(player,"isOp"));
+    }
+    private static String coord(Object x){return x instanceof Number?Long.toString((long)Math.floor(((Number)x).doubleValue())):"-";}
 }

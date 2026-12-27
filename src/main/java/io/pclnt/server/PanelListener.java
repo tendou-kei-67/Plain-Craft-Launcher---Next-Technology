@@ -11,14 +11,15 @@ import java.util.concurrent.RejectedExecutionException;
 import static java.nio.charset.StandardCharsets.US_ASCII;
 
 /**
- * One public port. Plain browser requests receive only a redirect. TLS records
- * pass unchanged to the JDK HTTPS server bound to a private loopback port.
+ * One public port. TLS and optional legacy browser HTTP use separate loopback
+ * servers. Without an HTTP backend, plain browser requests only get a redirect.
  */
 final class PanelListener implements AutoCloseable {
     private final ServerSocket listener = new ServerSocket();
     private final Set<Socket> clients = ConcurrentHashMap.newKeySet();
     private final Map<SocketAddress,InetAddress> peers = new ConcurrentHashMap<>();
     private final ExecutorService workers;
+    private volatile InetSocketAddress httpBackend;
 
     PanelListener(InetSocketAddress listen, ExecutorService workers) throws IOException {
         this.workers = workers;
@@ -31,6 +32,11 @@ final class PanelListener implements AutoCloseable {
     }
 
     int port() { return listener.getLocalPort(); }
+
+    void httpBackend(InetSocketAddress address) {
+        if (address != null && !address.getAddress().isLoopbackAddress()) throw new IllegalArgumentException("需要回环地址");
+        httpBackend = address;
+    }
 
     // Resolve the original IP for login throttling without trusting any HTTP headers.
     InetAddress peer(InetSocketAddress source) { return peers.get(source); }
@@ -65,10 +71,12 @@ final class PanelListener implements AutoCloseable {
             client.setSoTimeout(8000);
             var input = client.getInputStream();
             int first = input.read();
-            if (first == 0x16) { // TLS handshake record
+            boolean http = first >= 'A' && first <= 'Z';
+            var plain = httpBackend;
+            if (first == 0x16 || (http && plain != null)) {
                 client.setSoTimeout(75000);
-                relay(client, backend, first);
-            } else if (first >= 'A' && first <= 'Z') {
+                relay(client, http ? plain : backend, first);
+            } else if (http) {
                 redirect(client, input, first);
             }
         } catch (IOException ignored) {

@@ -58,7 +58,7 @@ final class HelpPage {
         search.setAccessibleText("搜索帮助");
         search.getStyleClass().addAll("account-input", "help-search");
         search.textProperty().addListener((observable, before, after) -> updateResults());
-        index = scroll(search, results);
+        index = scroll(PillSearch.wrap(search), results);
     }
 
     void show(ViewTransition pages) {

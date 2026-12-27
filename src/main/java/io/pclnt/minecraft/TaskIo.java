@@ -32,7 +32,12 @@ public final class TaskIo {
         private volatile Transfer current;
         private final LinkedHashMap<String, Step> steps = new LinkedHashMap<>();
 
-        public synchronized List<Step> steps() { return List.copyOf(steps.values()); }
+        private String downloadStep;
+        public synchronized List<Step> steps() {
+            if (downloadStep == null || fileProgress() < 0) return List.copyOf(steps.values());
+            return steps.values().stream().map(s -> s.id.equals(downloadStep)
+                    ? new Step(s.id,s.title,Math.min(.99,fileProgress())) : s).toList();
+        }
 
         public long received() { return received.sum(); }
         public long read() { return read.sum(); }
@@ -60,6 +65,14 @@ public final class TaskIo {
     }
 
     private TaskIo() {}
+
+    static void downloadStep(String id) {
+        var counter = CURRENT.get();
+        if (counter != null) synchronized (counter) {
+            if (id != null) counter.current = null;
+            counter.downloadStep = id;
+        }
+    }
 
     public static void run(Counter counter, Runnable work) {
         var previous = CURRENT.get();

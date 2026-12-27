@@ -39,24 +39,38 @@ public final class VanillaInstaller {
     private final HttpClient client;
     private final Path root;
     private final Path assets;
+    private final Path sourceRoot;
     private final java.util.function.Supplier<DownloadPreferences> preferences;
+    final JavaRuntimeDownload runtimes;
 
     public VanillaInstaller(HttpClient client, Path root) {
         this(client, root, () -> DownloadPreferences.DEFAULTS);
     }
 
     public VanillaInstaller(HttpClient client, Path root, java.util.function.Supplier<DownloadPreferences> preferences) {
-        this(client, root, root.resolve("assets"), preferences);
+        this(client, root, preferences, ignored -> {}, ignored -> {});
     }
 
-    private VanillaInstaller(HttpClient client, Path root, Path assets, java.util.function.Supplier<DownloadPreferences> preferences) {
+    public VanillaInstaller(HttpClient client, Path root, java.util.function.Supplier<DownloadPreferences> preferences,
+                            java.util.function.Consumer<String> javaStatus, java.util.function.Consumer<String> javaManual) {
         this.client = client;
         this.root = root.toAbsolutePath().normalize();
-        this.assets = assets.toAbsolutePath().normalize();
+        this.assets = this.root.resolve("assets");
+        this.sourceRoot = this.root;
         this.preferences = preferences;
+        this.runtimes = new JavaRuntimeDownload(this, client, preferences, javaStatus, javaManual);
     }
 
-    public VanillaInstaller stageInstance(Path stagingRoot) { return new VanillaInstaller(client, stagingRoot, assets, preferences); }
+    private VanillaInstaller(VanillaInstaller parent, Path stagingRoot) {
+        client = parent.client;
+        root = stagingRoot.toAbsolutePath().normalize();
+        assets = parent.assets;
+        sourceRoot = parent.sourceRoot;
+        preferences = parent.preferences;
+        runtimes = parent.runtimes;
+    }
+
+    public VanillaInstaller stageInstance(Path stagingRoot) { return new VanillaInstaller(this, stagingRoot); }
 
     public record Instance(String id, Path directory) {}
 
@@ -145,7 +159,7 @@ public final class VanillaInstaller {
                 && string(value.getAsJsonObject(), "url").startsWith("https://maven.legacyfabric.net/"));
     }
 
-    private record Download(URI uri, Path target, String digest, long size, String algorithm) {
+    record Download(URI uri, Path target, String digest, long size, String algorithm) {
         Download(URI uri, Path target, String digest, long size) { this(uri, target, digest, size, "SHA-1"); }
         static Download of(JsonObject metadata, Path target) {
             boolean md5 = string(metadata, "sha1").isBlank() && !string(metadata, "md5").isBlank();
@@ -160,7 +174,7 @@ public final class VanillaInstaller {
         if (!version.sha1().matches("[0-9a-f]{40}")) {
             throw new IOException("版本元数据缺少有效的 SHA-1");
         }
-        Path manifest = root.resolve(".pcl-nt-cache").resolve(version.sha1() + ".json");
+        Path manifest = sourceRoot.resolve(".pcl-nt-cache").resolve(version.sha1() + ".json");
         TaskIo.stage("vanilla-json", "下载原版 json 文件", 0, 1);
         fetch(new Download(version.metadata(), manifest, version.sha1(), -1));
         var metadata = readJson(manifest);
@@ -458,7 +472,7 @@ public final class VanillaInstaller {
         return response.body().strip();
     }
 
-    private void fetchAll(List<Download> downloads, BiConsumer<Integer, Integer> progress)
+    void fetchAll(List<Download> downloads, BiConsumer<Integer, Integer> progress)
             throws IOException, InterruptedException {
         fetchAll(downloads, progress, false);
     }
@@ -729,11 +743,8 @@ public final class VanillaInstaller {
                             : string(library, "name");
                     var selected = libraries.get(key);
                     if (selected == null) libraries.put(key, library.deepCopy());
-                    else if (string(selected, "name").equals(string(library, "name"))
-                            && !selected.has("downloads") && library.has("downloads")) {
-                        var combined = library.deepCopy();
-                        selected.entrySet().forEach(entry -> combined.add(entry.getKey(), entry.getValue().deepCopy()));
-                        libraries.put(key, combined);
+                    else if (string(selected, "name").equals(string(library, "name"))) {
+                        mergeLibraryFiles(selected, library);
                     }
                 }
             }
@@ -742,6 +753,35 @@ public final class VanillaInstaller {
         libraries.values().forEach(list::add);
         merged.add("libraries", list);
         return merged;
+    }
+
+    // Some profiles (e.g. 1.15.2) repeat the same coordinate for Java and native files.
+    // Keep the first applicable artifact and rules; only fill missing files of that exact version.
+    private static void mergeLibraryFiles(JsonObject selected, JsonObject other) {
+        if (other.has("downloads")) {
+            var downloads = other.getAsJsonObject("downloads");
+            if (!selected.has("downloads")) selected.add("downloads", downloads.deepCopy());
+            else {
+                var target = selected.getAsJsonObject("downloads");
+                if (!target.has("artifact") && downloads.has("artifact")) {
+                    target.add("artifact", downloads.get("artifact").deepCopy());
+                }
+                fillMissingEntries(target, downloads, "classifiers");
+            }
+        }
+        fillMissingEntries(selected, other, "natives");
+        if (!selected.has("extract") && other.has("extract")) {
+            selected.add("extract", other.get("extract").deepCopy());
+        }
+    }
+
+    private static void fillMissingEntries(JsonObject target, JsonObject source, String key) {
+        if (!source.has(key)) return;
+        if (!target.has(key)) target.add(key, new JsonObject());
+        var entries = target.getAsJsonObject(key);
+        source.getAsJsonObject(key).entrySet().forEach(entry -> {
+            if (!entries.has(entry.getKey())) entries.add(entry.getKey(), entry.getValue().deepCopy());
+        });
     }
 
     /** JsonCompat.Merge recursively merges objects, appends arrays and lets child scalar values win. */
@@ -768,7 +808,7 @@ public final class VanillaInstaller {
         return new Instance(id, root.resolve("versions").resolve(fileName(id)));
     }
 
-    private void fetch(Download file) throws IOException, InterruptedException {
+    void fetch(Download file) throws IOException, InterruptedException {
         fetch(file, false);
     }
 
@@ -787,6 +827,18 @@ public final class VanillaInstaller {
         Path pending = Files.createTempFile(file.target().getParent(), "download-", ".part");
         IOException last = null;
         try {
+            // Stage verified copies so an installer cannot write through to an existing instance.
+            if (!refresh && !root.equals(sourceRoot) && !file.digest().isBlank()
+                    && (file.target().startsWith(root.resolve("libraries")) || file.target().startsWith(root.resolve("versions")))) {
+                var cached = sourceRoot.resolve(root.relativize(file.target()));
+                if (Files.isRegularFile(cached) && (file.size() < 0 || Files.size(cached) == file.size())) {
+                    Files.copy(cached, pending, StandardCopyOption.REPLACE_EXISTING);
+                    if (matches(new Download(file.uri(), pending, file.digest(), file.size(), file.algorithm()))) {
+                        replace(pending, file.target());
+                        return;
+                    }
+                }
+            }
             var policy = preferences.get();
             var sources = new ArrayList<>(file.digest().isBlank() ? List.of(file.uri())
                     : DownloadMirrors.sources(file.uri(), policy.files()));
@@ -796,6 +848,7 @@ public final class VanillaInstaller {
                 try {
                     boolean mirror = DownloadMirrors.isMirror(source);
                     var request = policy.configure(HttpRequest.newBuilder(source));
+                    if (source.getHost().endsWith(".papermc.io")) request.header("User-Agent", ServerCatalog.AGENT);
                     if (policy.protocol() == 0 && attempt == sources.size() - 1 && attempt > 0) {
                         request.version(HttpClient.Version.HTTP_1_1);
                     }

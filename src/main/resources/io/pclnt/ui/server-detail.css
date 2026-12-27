@@ -7,10 +7,28 @@
 .sd-preview .sd-card { -fx-background-color: -card; -fx-background-radius: 5; }
 .sd-preview .sd-plot { -fx-background-color: #f3f8ff; -fx-border-color: -line; }
 #serverDetail .sd-card { -fx-padding: 13 14; }
+#serverDetail .sd-worlds { -fx-padding: 0; }
+#serverDetail .sd-library .instance-resource-list-heading,
+#serverDetail .sd-library .instance-resource-rows { -fx-padding: 0; }
+#serverDetail .sd-under-tabs { -fx-padding: 63 20 28 20; }
+#serverDetail .sd-under-tabs:selecting { -fx-padding: 63 20 104 20; }
 #serverDetail #loadCard { -fx-spacing: 8; -fx-padding: 9 14 12 14; }
 #serverDetail .card-title { -fx-font-weight: bold; -fx-font-size: 13px; }
 #serverDetail .sd-note, #serverDetail .sd-key { -fx-text-fill: derive(-ink, 34%); -fx-font-size: 12px; }
 #serverDetail #facts .label { -fx-font-size: 12px; }
+#serverDetail #tps { -fx-font-weight: bold; }
+#serverDetail #tps.sd-tps-stable { -fx-text-fill: #138342; }
+#serverDetail #tps.sd-tps-good { -fx-text-fill: #008cca; }
+#serverDetail #tps.sd-tps-minor { -fx-text-fill: #2362dc; }
+#serverDetail #tps.sd-tps-major { -fx-text-fill: #a88000; }
+#serverDetail #tps.sd-tps-lag { -fx-text-fill: #d25b00; }
+#serverDetail #tps.sd-tps-severe { -fx-text-fill: #d42432; }
+.launcher:dark #serverDetail #tps.sd-tps-stable { -fx-text-fill: #58db86; }
+.launcher:dark #serverDetail #tps.sd-tps-good { -fx-text-fill: #63d6ff; }
+.launcher:dark #serverDetail #tps.sd-tps-minor { -fx-text-fill: #739fff; }
+.launcher:dark #serverDetail #tps.sd-tps-major { -fx-text-fill: #ffda45; }
+.launcher:dark #serverDetail #tps.sd-tps-lag { -fx-text-fill: #ff9841; }
+.launcher:dark #serverDetail #tps.sd-tps-severe { -fx-text-fill: #ff626b; }
 #serverDetail .sd-accent { -fx-text-fill: -blue; -fx-font-weight: bold; }
 #serverDetail .sd-uptime { -fx-font-size: 14px; }
 #serverDetail .sd-small, #serverDetail .sd-file {
@@ -42,5 +60,35 @@
 #serverDetail .sd-console .list-cell:selected { -fx-background-color: #34435c; }
 #serverDetail .sd-console .placeholder .label { -fx-text-fill: #b1c1da; }
 #serverDetail #command { -fx-min-height: 35px; }
+#serverDetail .sd-tabs {
+    -fx-background-color: -card; -fx-background-radius: 24; -fx-padding: 4;
+    -fx-effect: dropshadow(gaussian,rgba(20,40,65,.15),5,0,0,1);
+}
+#serverDetail .sd-tabs .toggle-button {
+    -fx-padding: 5 15; -fx-min-height: 29; -fx-background-radius: 18;
+    -fx-text-fill: -ink; -fx-background-color: transparent; -fx-border-width: 0;
+    -fx-font-size: 13px; -fx-graphic-text-gap: 7; -fx-cursor: hand;
+}
+#serverDetail .sd-tabs .toggle-button:hover, #serverDetail .sd-record:hover { -fx-background-color: -hover; }
+#serverDetail .sd-tabs .toggle-button:selected {
+    -fx-background-color: -extra-base; -fx-text-fill: -extra-ink; -fx-font-weight: bold;
+}
+#serverDetail .sd-record { -fx-padding: 5 7; -fx-background-radius: 5; -fx-min-height: 40; }
+#serverDetail .sd-record .label { -fx-font-size: 12px; }
+#serverDetail .sd-link { -fx-text-fill: -blue; -fx-background-color: transparent; -fx-cursor: hand; -fx-padding: 5 8; }
+#serverDetail .sd-link:hover { -fx-underline: true; }
+#serverDetail .sd-table, #serverDetail .sd-table .column-header-background,
+#serverDetail .sd-table .column-header, #serverDetail .sd-table .filler {
+    -fx-background-color: transparent; -fx-border-width: 0; -fx-padding: 0;
+}
+#serverDetail .sd-table .column-header .label { -fx-alignment: center-left; -fx-padding: 7; -fx-font-size: 12px; -fx-text-fill: -ink; }
+#serverDetail .sd-table .table-row-cell { -fx-background-color: transparent; -fx-background-radius: 4; -fx-cell-size: 36px; }
+#serverDetail .sd-table .table-row-cell:filled:hover,
+#serverDetail .sd-table .table-row-cell:filled:selected { -fx-background-color: -hover; }
+#serverDetail .sd-table .table-cell { -fx-text-fill: -ink; -fx-border-color: transparent; -fx-alignment: center-left; -fx-padding: 0 7; -fx-font-size: 12px; }
+#serverDetail .sd-table .table-cell.sd-online { -fx-text-fill: -blue; -fx-font-weight: bold; }
+#serverDetail .sd-table .table-cell:unknown { -fx-alignment: center; }
+#serverDetail .sd-form .outline-button { -fx-min-height: 32; -fx-padding: 0 14; }
+#serverDetail .sd-form .account-input { -fx-min-height: 28; }
 #serverDetail #legend .label { -fx-font-size: 11px; }
 #serverDetail #legend .sd-accent { -fx-font-size: 12px; }

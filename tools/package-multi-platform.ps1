@@ -1,10 +1,11 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    Builds self-contained PCL-NT jars for Windows, Linux and macOS.
+    Builds PCL-NT for Windows, Linux and macOS.
 
 .DESCRIPTION
-    Runs Maven once per target platform and publishes the jars under dist/<version>/.
+    Runs Maven per target and publishes EXE, DMG and Linux JARs under dist/<version>/.
+    The Windows and macOS JARs remain available for modpack exports.
     Each jar contains the application, its resources, Gson, JNA and the JavaFX
     runtime (classes + native libraries) of that platform, so the target machine
     only needs Java 21 or newer.
@@ -36,7 +37,7 @@
     pwsh -File tools/package-multi-platform.ps1
 
 .EXAMPLE
-    pwsh -File tools/package-multi-platform.ps1 -Platform linux-x64,macos-arm64
+    & ./tools/package-multi-platform.ps1 -Platform linux-x64,macos-arm64
 #>
 [CmdletBinding()]
 param(
@@ -182,6 +183,12 @@ $env:JAVA_HOME = $jdk
 [xml]$pom = Get-Content (Join-Path $root 'pom.xml')
 $version = $pom.project.version
 $dist = Join-Path $root "dist/$version"
+$loginSource = [IO.File]::ReadAllText((Join-Path $root 'src/main/java/io/pclnt/minecraft/MicrosoftLogin.java'))
+$hasClientId = $loginSource -match 'DEFAULT_CLIENT_ID\s*=\s*"([^"]+)"'
+if ($hasClientId -and !$NoSources) {
+    Write-Warning 'The source contains a built-in Microsoft client ID. Skipping the source ZIP.'
+    $NoSources = $true
+}
 
 $javafxClassifiers = @{
     'windows-x64'   = 'win'
@@ -252,6 +259,14 @@ function Confirm-LauncherJar {
             $entry = $zip.GetEntry($path)
             if (!$entry -or !$entry.Length) { throw "$Jar is missing $path." }
         }
+        # A stale build directory must not mix the two launcher variants.
+        $login = $zip.GetEntry('io/pclnt/minecraft/MicrosoftLogin.class')
+        if (!$login) { throw "$Jar is missing MicrosoftLogin.class." }
+        $reader = [IO.StreamReader]::new($login.Open(), [Text.Encoding]::ASCII)
+        try { $hasDefault = $reader.ReadToEnd().Contains('DEFAULT_CLIENT_ID') } finally { $reader.Dispose() }
+        if ($hasDefault -ne $hasClientId) {
+            throw "Microsoft login configuration mismatch in $Jar. Recompile this project before publishing."
+        }
         $reader = [IO.StreamReader]::new($zip.GetEntry('META-INF/MANIFEST.MF').Open())
         try { $manifest = $reader.ReadToEnd() } finally { $reader.Dispose() }
         if ($manifest -notmatch '(?m)^Main-Class: io\.pclnt\.Main\r?$' -or
@@ -318,6 +333,8 @@ foreach ($name in ($Platform | Select-Object -Unique)) {
     }
     Write-Host ''
 }
+
+& (Join-Path $PSScriptRoot 'packaging/package-native.ps1') -Platform $Platform -Version $version -Dist $dist
 
 if (-not $NoSources) {
     Write-Host '==> Building source archive (without PCL-2/PCL-CE)'

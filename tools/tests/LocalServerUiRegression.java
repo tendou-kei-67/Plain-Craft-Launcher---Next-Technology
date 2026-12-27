@@ -25,6 +25,14 @@ public class LocalServerUiRegression {
             if (args.length != 0) throw new AssertionError("unexpected server arguments");
             Files.writeString(Path.of("started"), "ok");
             if (Files.exists(Path.of("exit-now"))) System.exit(2);
+            System.out.println("[Server thread/INFO]: <Steve> Done (1.0s)! For help, type help");
+            System.out.println("[Server thread/INFO]: TPS: 0");
+            System.out.println("[Server thread/INFO]: max-tps: 20");
+            for (int i=0; !Files.exists(Path.of("ready")); i++) {
+                if (i>400) throw new AssertionError("missing ready marker");
+                Thread.sleep(40);
+            }
+            System.out.println("[Server thread/INFO]: Done (2.50s)! For help, type help");
             String command = new java.io.BufferedReader(new java.io.InputStreamReader(System.in)).readLine();
             if (!"stop".equals(command)) throw new AssertionError(command);
             Files.writeString(Path.of("stopped"), command);
@@ -76,6 +84,8 @@ public class LocalServerUiRegression {
             start.fire();
             start.fire();
             if (!start.isDisabled()) throw new AssertionError("launch must block duplicate clicks");
+            if (!start.getText().equals("开启中") || !(start.getGraphic() instanceof ServerStartGraphic))
+                throw new AssertionError("missing starting indicator");
             return null;
         });
     }
@@ -124,12 +134,34 @@ public class LocalServerUiRegression {
             });
             waitForRows(frame, 1);
             launch(frame);
+            for(int i=0;i<150&&!Files.exists(directory.resolve("started"));i++)Thread.sleep(40);
+            Thread.sleep(1300);
+            var dotX=fx(()->{
+                frame.applyCss();frame.layout();
+                var start=(Button)frame.lookup("#startServer");
+                if (!start.isVisible() || !start.isDisabled() || !start.getText().equals("开启中")
+                        || frame.lookup("#stopServer").isVisible()
+                        || !((Label)frame.lookup("#serverstatus")).getText().equals("状态：启动中"))
+                    throw new AssertionError("child alive or heap-only probe misreported as ready");
+                if (start.lookup(".text") instanceof javafx.scene.text.Text text && !text.getText().equals("开启中"))
+                    throw new AssertionError("start text truncated: "+text.getText());
+                return ((javafx.scene.shape.Circle)((ServerStartGraphic)start.getGraphic()).getChildren().getFirst()).getCenterX();
+            });
+            Thread.sleep(240);
+            if (!fx(()->{
+                var ring=(ServerStartGraphic)((Button)frame.lookup("#startServer")).getGraphic();
+                return ring.getChildren().size()==5 && ((javafx.scene.shape.Circle)ring.getChildren().getFirst()).getCenterX()!=dotX;
+            })) throw new AssertionError("starting dots not moving");
+            Files.createFile(directory.resolve("ready"));
             waitForState(frame, directory.resolve("started"), true);
             fx(() -> {
                 ((Button)frame.lookup("#stopServer")).fire();
                 return null;
             });
             waitForState(frame, directory.resolve("stopped"), false);
+            if(!fx(()->((Button)frame.lookup("#startServer")).getText().equals("启动")
+                    && !(((Button)frame.lookup("#startServer")).getGraphic() instanceof ServerStartGraphic)))
+                throw new AssertionError("start graphic not restored");
             Files.delete(directory.resolve("started"));
             Files.createFile(directory.resolve("exit-now"));
             launch(frame);

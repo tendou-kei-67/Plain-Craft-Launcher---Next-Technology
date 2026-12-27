@@ -65,7 +65,8 @@ final class Notifications {
     private final StackPane drawerLayer = new StackPane();
     private final VBox toasts = new VBox();
     private final VBox history = new VBox(8);
-    private final Map<String, Toast> active = new HashMap<>();
+    private record ToastKey(String text, Runnable open) {}
+    private final Map<ToastKey, Toast> active = new HashMap<>();
     private final DoubleProperty progress = new SimpleDoubleProperty();
     private final Button openButton;
     private final Button closeButton = new Button();
@@ -119,7 +120,7 @@ final class Notifications {
         toasts.setId("notificationToasts");
         toasts.setFillWidth(false);
         toasts.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
-        toasts.setMouseTransparent(true);
+        toasts.setPickOnBounds(false);
         StackPane.setAlignment(toasts, Pos.BOTTOM_LEFT);
         // The original toast's -20px resting offset also supplies the 20px right margin.
         StackPane.setMargin(toasts, new Insets(0, 0, 20, 0));
@@ -154,38 +155,54 @@ final class Notifications {
     StackPane floatingLayer() { return floatingLayer; }
 
     void post(String message, Kind kind) {
+        post(message, kind, null);
+    }
+
+    void post(String message, Kind kind, Runnable open) {
         if (!Platform.isFxApplicationThread()) {
-            Platform.runLater(() -> post(message, kind));
+            Platform.runLater(() -> post(message, kind, open));
             return;
         }
         String text = message.replaceAll("\\R+", " ").strip();
         if (text.isEmpty()) {
             return;
         }
-        addToHistory(text, kind);
+        addToHistory(text, kind, open);
         if (toasts.getChildren().size() >= MAX_TOASTS) {
             return;
         }
-        var existing = active.get(text);
+        var key = new ToastKey(text, open);
+        var existing = active.get(key);
         if (existing != null) {
             if (!existing.entering) {
                 existing.shake(kind);
             }
             return;
         }
-        var toast = new Toast(text, kind);
-        active.put(text, toast);
+        var toast = new Toast(key, kind);
+        active.put(key, toast);
         toasts.getChildren().add(toast.label);
         toast.start();
     }
 
-    private void addToHistory(String text, Kind kind) {
+    private void clickable(javafx.scene.Node node, Runnable open) {
+        node.setCursor(javafx.scene.Cursor.HAND);
+        node.setOnMouseClicked(event -> {
+            if (event.getButton() != javafx.scene.input.MouseButton.PRIMARY) return;
+            event.consume();
+            closeDrawer();
+            open.run();
+        });
+    }
+
+    private void addToHistory(String text, Kind kind, Runnable open) {
         history.getChildren().remove(empty);
         var meta = LauncherController.label(kind.title + " · " + TIME.format(LocalTime.now()), "notification-muted");
         var message = new Label(text);
         message.setWrapText(true);
         var entry = new VBox(4, meta, message);
         entry.getStyleClass().add("notification-entry");
+        if (open != null) clickable(entry, open);
         history.getChildren().addFirst(entry);
         if (history.getChildren().size() > MAX_HISTORY) {
             history.getChildren().removeLast();
@@ -229,7 +246,7 @@ final class Notifications {
     }
 
     private final class Toast {
-        final String text;
+        final ToastKey key;
         final Label label;
         final DoubleProperty height = new SimpleDoubleProperty();
         final DoubleProperty tint = new SimpleDoubleProperty(.3);
@@ -238,10 +255,12 @@ final class Notifications {
         ParallelTransition shake;
         PauseTransition lifetime;
 
-        Toast(String text, Kind kind) {
-            this.text = text;
+        Toast(ToastKey key, Kind kind) {
+            this.key = key;
             this.kind = kind;
-            label = new Label(text);
+            label = new Label(key.text());
+            if (key.open() == null) label.setMouseTransparent(true);
+            else clickable(label, key.open());
             label.getStyleClass().add("notification-toast");
             label.setAlignment(Pos.CENTER_LEFT);
             label.setMinWidth(0);
@@ -296,10 +315,10 @@ final class Notifications {
             if (lifetime != null) {
                 lifetime.stop();
             }
-            int hold = 800 + Math.clamp(text.length(), 5, 23) * 180;
+            int hold = 800 + Math.clamp(key.text().length(), 5, 23) * 180;
             lifetime = new PauseTransition(Duration.millis(hold));
             lifetime.setOnFinished(event -> {
-                active.remove(text, this);
+                active.remove(key, this);
                 var exit = new ParallelTransition(
                         UiMotion.track(label.translateXProperty(), -70, 0, 200, UiMotion.IN_MIDDLE),
                         UiMotion.track(label.opacityProperty(), 0, 0, 150, Interpolator.LINEAR),

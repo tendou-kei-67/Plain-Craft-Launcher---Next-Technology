@@ -63,6 +63,13 @@
     -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.30), 18, 0.05, 0, 2);
 }
 .launcher:dark {
+    -selection-ink: -ink;
+    -selection-title: -blue;
+    -selection-active: -blue;
+    -selection-hover: -hover;
+    -selection-pressed: -pressed;
+    -selection-disabled: -disabled-ink;
+    -combo-item-ink: -ink;
     -combo-fill: #28282855;
     -combo-popup-fill: #282828;
     -combo-disabled-ink: #555555;
@@ -544,6 +551,21 @@
 }
 .help-search { -fx-min-height: 32px; -fx-padding: 0 10px; }
 .help-search:focused { -fx-border-color: -blue; }
+.pill-search { -fx-min-height: 46; -fx-pref-height: 46; -fx-max-height: 46; }
+.pill-search .text-field.pill-search-input {
+    -fx-min-height: 0; -fx-pref-height: 46; -fx-max-height: infinity;
+    -fx-background-color: #fff; -fx-background-radius: 30; -fx-background-insets: 0;
+    -fx-border-color: transparent; -fx-border-radius: 30; -fx-border-width: 1;
+    -fx-text-fill: -ink; -fx-prompt-text-fill: #535963; -fx-font-size: 14px;
+    -fx-padding: 0 43 0 47; -fx-highlight-fill: -blue;
+    -fx-effect: dropshadow(gaussian, rgba(0,0,0,.16), 5, 0, 0, 2);
+}
+.pill-search .pill-search-glass { -fx-text-fill: #535963; }
+.launcher:dark .pill-search .text-field.pill-search-input {
+    -fx-background-color: #494949; -fx-text-fill: white; -fx-prompt-text-fill: #ededed;
+}
+.launcher:dark .pill-search .pill-search-glass { -fx-text-fill: #ededed; }
+.launcher .pill-search .text-field.pill-search-input:focused { -fx-border-color: -blue; }
 .pcl-card { -fx-background-color: -card; -fx-background-radius: 5px; }
 .launcher:dark .pcl-card { -fx-background-color: -card; }
 .launcher:flat-surface .launch-pane .pcl-card { -fx-background-color: #fafafb; }
@@ -641,7 +663,6 @@
 .datapack-row { -fx-padding: 1px 4px; -fx-background-radius: 5px; }
 .datapack-row:hover, .datapack-row:focus-within { -fx-background-color: -hover; }
 .instance-resources-scroll .section-content { -fx-padding: 25px; }
-.instance-resource-search-card .pcl-card-body { -fx-padding: 0; }
 .instance-export-scroll .section-content { -fx-padding: 25px 25px 82px; }
 .instance-export-fields.pcl-card-body { -fx-padding: 15px 24px; }
 .instance-export-fields .text-field { -fx-min-height: 28px; -fx-pref-height: 28px; }
@@ -684,12 +705,6 @@
 .floating-pill:disabled .floating-pill-hover { -fx-background-color: transparent; }
 .floating-pill:focus-visible .floating-pill-face { -fx-border-color: -line; -fx-border-radius: 21px; }
 .instance-resource-search { -fx-min-height: 40px; -fx-pref-height: 40px; -fx-max-height: 40px; }
-.instance-resource-search-input.text-field, .launcher:dark .instance-resource-search-input.text-field {
-    -fx-background-color: transparent; -fx-border-color: transparent;
-    -fx-padding: 0 40px 0 38px; -fx-font-size: 13.5px; -fx-text-fill: -ink;
-}
-.instance-resource-search-icon { -fx-text-fill: -ink; }
-.instance-resource-search-prompt { -fx-font-size: 13.5px; -fx-text-fill: -muted; }
 .instance-resource-tools.pcl-card-body { -fx-padding: 15px; }
 .instance-resource-manage-button.button {
     -fx-min-height: 31px; -fx-pref-height: 31px; -fx-max-height: 31px; -fx-padding: 0 13px;
@@ -935,9 +950,34 @@
     -fx-background-color: -hover; -fx-background-radius: 3px; }
 .install-banner { -fx-min-height: 62px; -fx-padding: 0 13px; }
 .install-version-name { -fx-font-size: 15px; }
+.install-banner .text-field.install-version-name {
+    -fx-min-height: 30px;
+    -fx-pref-height: 30px;
+    -fx-max-height: 30px;
+    -fx-padding: 0 6px;
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+}
+.install-banner .text-field.install-version-name:hover,
+.install-banner .text-field.install-version-name:focused { -fx-border-color: -blue; }
+.install-banner .text-field.install-version-name:invalid { -fx-border-color: #ff0000; }
+.launcher:dark .install-banner .text-field.install-version-name:invalid { -fx-border-color: #ff8899; }
+.home-hint.home-hint-red.install-name-error { -fx-background-color: #ffdddf; -fx-border-color: #d82929; }
+.home-hint.home-hint-red.install-name-error .home-hint-text { -fx-text-fill: #bf0b0b; }
 .install-component .card-title { -fx-pref-width: 112px; }
 .install-clear { -fx-padding: 1px 5px; -fx-background-color: transparent; }
 .install-footer { -fx-padding: 4px 25px 20px; }
+.server-create-motd {
+    -fx-background-color: -field;
+    -fx-border-color: -line;
+    -fx-background-radius: 3px;
+    -fx-border-radius: 3px;
+    -fx-text-fill: -ink;
+    -fx-padding: 0;
+}
+.server-create-motd .scroll-pane, .server-create-motd .viewport, .server-create-motd .content {
+    -fx-background-color: transparent;
+}
 .help-hint {
     -fx-padding: 8px;
     -fx-background-color: -hover;

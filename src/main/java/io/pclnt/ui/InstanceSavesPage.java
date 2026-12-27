@@ -137,7 +137,7 @@ final class InstanceSavesPage {
         var paste = button("粘贴剪贴板文件", this::paste);
         paste.disableProperty().bind(working);
         var actions = new FlowPane(10, 8, button("打开存档文件夹", this::openRoot), button("下载新资源", download), paste);
-        view = content(search, PclCard.fixed("快捷操作", actions), list);
+        view = content(PillSearch.wrap(search), PclCard.fixed("快捷操作", actions), list);
         watchRefresh.setOnFinished(event -> reload());
         view.sceneProperty().addListener((observable, old, scene) -> {
             stopWatching();
@@ -171,13 +171,18 @@ final class InstanceSavesPage {
                 if (watcher == worker) watchRefresh.playFromStart();
             });
         };
+        watchDirectory(directory, changed);
+    }
+
+    static void watchDirectory(Path directory, Runnable changed) {
+        var worker = Thread.currentThread();
         try {
             while (!worker.isInterrupted()) {
-                Path parent = watchParent();
+                Path parent = watchParent(directory);
                 if (parent == null) return;
                 try (var service = directory.getFileSystem().newWatchService()) {
                     var ancestorKey = parent.register(service, ENTRY_CREATE, ENTRY_DELETE);
-                    if (!parent.equals(watchParent())) continue;
+                    if (!parent.equals(watchParent(directory))) continue;
                     WatchKey savesKey = null;
                     if (Files.isDirectory(directory, NOFOLLOW_LINKS)) {
                         savesKey = directory.register(service, ENTRY_CREATE, ENTRY_DELETE);
@@ -212,7 +217,7 @@ final class InstanceSavesPage {
         }
     }
 
-    private Path watchParent() {
+    private static Path watchParent(Path directory) {
         for (Path path = directory.getParent(); path != null; path = path.getParent()) {
             if (Files.isDirectory(path, NOFOLLOW_LINKS)) return path;
         }
@@ -296,20 +301,6 @@ final class InstanceSavesPage {
             });
             if (image.getProgress() == 1 && !image.isError()) icon.setImage(image);
         }
-        var clip = new Rectangle(32, 32);
-        clip.setArcWidth(12);
-        clip.setArcHeight(12);
-        icon.setClip(clip);
-        var caption = new VBox(2, label(save.name(), "version-row-title"), label(save.dates(), "help-row-description"));
-        var graphic = new HBox(8, icon, caption);
-        graphic.setAlignment(Pos.CENTER_LEFT);
-        var details = new Button(null, graphic);
-        details.getStyleClass().addAll("help-row", "instance-save-entry");
-        details.setAccessibleText(save.name() + " · 详情");
-        details.setAlignment(Pos.CENTER_LEFT);
-        details.setMaxWidth(Double.MAX_VALUE);
-        details.setOnAction(event -> details(save));
-        HBox.setHgrow(details, Priority.ALWAYS);
         var actions = new HBox(2,
                 iconButton("打开文件位置", "lucide/folder-open", 16, () -> open(save.directory())),
                 iconButton("删除", "lucide/trash-2", 16, () -> trash(save)),
@@ -318,6 +309,28 @@ final class InstanceSavesPage {
         if (quickPlayEnabled && Files.isRegularFile(save.directory().resolve("level.dat"), NOFOLLOW_LINKS)) {
             actions.getChildren().add(iconButton("快捷启动", "lucide/play", 16, () -> quickPlay.accept(save.name())));
         }
+        var row = saveRow(icon, save.name(), save.dates(), () -> details(save), actions);
+        row.disableProperty().bind(working);
+        return row;
+    }
+
+    static HBox saveRow(javafx.scene.image.ImageView icon, String name, String subtitle, Runnable inspect, HBox actions) {
+        var clip = new Rectangle(32, 32);
+        clip.setArcWidth(12);
+        clip.setArcHeight(12);
+        icon.setClip(clip);
+        var caption = new VBox(2, label(name, "version-row-title"), label(subtitle, "help-row-description"));
+        caption.setMinWidth(0);
+        var graphic = new HBox(8, icon, caption);
+        graphic.setAlignment(Pos.CENTER_LEFT);
+        var details = new Button(null, graphic);
+        details.getStyleClass().addAll("help-row", "instance-save-entry");
+        details.setAccessibleText(name + " · 详情");
+        details.setMinWidth(0);
+        details.setAlignment(Pos.CENTER_LEFT);
+        details.setMaxWidth(Double.MAX_VALUE);
+        details.setOnAction(event -> inspect.run());
+        HBox.setHgrow(details, Priority.ALWAYS);
         actions.setAlignment(Pos.CENTER_RIGHT);
         for (var control : actions.getChildren()) {
             var button = (Button) control;
@@ -331,7 +344,6 @@ final class InstanceSavesPage {
         row.setPrefHeight(42);
         row.setMaxHeight(42);
         row.setAlignment(Pos.CENTER_LEFT);
-        row.disableProperty().bind(working);
         UiMotion.revealActions(row, actions, 18, 42, 72);
         return row;
     }
@@ -379,17 +391,21 @@ final class InstanceSavesPage {
     }
 
     private void copy(Save save) {
-        if (!Files.isDirectory(save.directory(), NOFOLLOW_LINKS)) {
-            report("存档文件夹不存在");
+        copyFolder(save.directory(), notifications);
+    }
+
+    static void copyFolder(Path folder, Notifications notifications) {
+        if (!Files.isDirectory(folder, NOFOLLOW_LINKS)) {
+            notifications.post("存档文件夹不存在", Notifications.Kind.ERROR);
             return;
         }
         try {
             var data = new ClipboardContent();
-            data.putFiles(List.of(save.directory().toFile()));
+            data.putFiles(List.of(folder.toFile()));
             if (!Clipboard.getSystemClipboard().setContent(data)) throw new IllegalStateException("剪贴板不可用");
             notifications.post("已复制存档文件夹到剪贴板！请在删除原存档前完成粘贴。", Notifications.Kind.INFO);
         } catch (RuntimeException failure) {
-            report("复制失败：" + VanillaDownloadPage.message(failure));
+            notifications.post("复制失败：" + VanillaDownloadPage.message(failure), Notifications.Kind.ERROR);
         }
     }
 

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleIdentifier</key><string>io.pclnt.launcher</string>
+    <key>CFBundleName</key><string>PCL-NT</string>
+    <key>CFBundleDisplayName</key><string>PCL-NT</string>
+    <key>CFBundleExecutable</key><string>PCL-NT</string>
+    <key>CFBundleIconFile</key><string>PCL-NT.icns</string>
+    <key>CFBundleShortVersionString</key><string>@VERSION@</string>
+    <key>CFBundleVersion</key><string>@VERSION@</string>
+    <key>NSHighResolutionCapable</key><true/>
+</dict>
+</plist>

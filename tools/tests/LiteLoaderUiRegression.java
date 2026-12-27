@@ -57,6 +57,7 @@ public final class LiteLoaderUiRegression {
             scene.getStylesheets().add(LiteLoaderUiRegression.class.getResource("launcher.css").toExternalForm()); stage.setScene(scene);
             http = new Fixture(index); var options = new AppearanceOptions();
             var game = Files.createTempDirectory(Path.of("target"),"liteloader-ui-game-").toAbsolutePath().normalize();
+            Files.createDirectories(game.resolve("versions/1.12.2"));
             Path existing = Files.createDirectories(game.resolve("versions/RenamedCleanroom"));
             Files.writeString(existing.resolve("RenamedCleanroom.json"), """
                     {"id":"RenamedCleanroom","mainClass":"top.outlands.foundation.boot.Foundation",
@@ -73,12 +74,19 @@ public final class LiteLoaderUiRegression {
         } catch (Exception failure) { throw new RuntimeException(failure); }
     }
     static void selectLite() {
+        var name = (TextField) frame.lookup("#installVersionName");
+        var install = (Button) frame.lookup(".floating-pill");
+        var error = (Label) frame.lookup(".install-name-error .home-hint-text");
+        check(name.getText().equals("1.12.2") && install.isDisabled()
+                && error.getText().equals("不可与现有文件夹重名！"), "Initial name conflict not shown");
         var lite = card("LiteLoader"); double closed = lite.getHeight();
         ((Button)lite.lookup(".pcl-card-toggle")).fire();
         check(lite.getHeight() == closed,"Card jumped directly to expanded height");
         later(300,() -> {
             check(lite.getHeight() > closed + 30,"LiteLoader card did not animate open");
             row(lite,"1.12.2 ").fire();
+            check(name.getText().equals("1.12.2-LiteLoader") && !install.isDisabled()
+                    && !error.getParent().isManaged(), "Automatic name or collapsed error failed");
             later(300,() -> {
                 check(clear("LiteLoader").isVisible() && Math.abs(lite.getHeight()-closed) < 1,"Selection did not collapse LiteLoader card");
                 check(nodes(lite).filter(javafx.scene.image.ImageView.class::isInstance).map(javafx.scene.image.ImageView.class::cast)
@@ -86,10 +94,16 @@ public final class LiteLoaderUiRegression {
                 var forge = card("Forge"); ((Button)forge.lookup(".pcl-card-toggle")).fire();
                 later(300,() -> {
                     row(forge,"14.23.5.2854 ").fire();
+                    check(name.getText().equals("1.12.2-Forge_14.23.5.2854-LiteLoader"), "Combined name: " + name.getText());
+                    name.setText("bad/name");
+                    check(install.isDisabled() && error.getText().contains("/"), "Invalid name accepted");
+                    name.setText("我的整合包");
+                    check(!install.isDisabled(), "Valid name rejected");
                     check(clear("LiteLoader").isVisible(),"Forge selection cleared compatible LiteLoader");
                     var opti = card("OptiFine"); ((Button)opti.lookup(".pcl-card-toggle")).fire();
                     later(300,() -> {
                         row(opti,"HD U G5 ").fire();
+                        check(name.getText().equals("我的整合包"), "Loader selection replaced the custom name");
                         check(clear("LiteLoader").isVisible() && clear("Forge").isVisible(),"Compatible three-component selection lost");
                         clear("LiteLoader").fire();
                         check(!clear("LiteLoader").isVisible() && clear("Forge").isVisible(),"Clear changed other components");
@@ -127,6 +141,8 @@ public final class LiteLoaderUiRegression {
             row(card("OptiFine"),"HD U I6 ").fire();
             check(!bridge.isVisible(), "OptiFabric is visible before selecting Fabric");
             row(card("Fabric"),"0.16.14 ").fire();
+            check(((TextField) frame.lookup("#installVersionName")).getText().equals("1.20.1-Fabric 0.16.14-OptiFine_HD_U_I6"),
+                    "Incorrect Fabric and OptiFine name");
             check(clear("OptiFine").isVisible() && bridge.isVisible() && bridge.isManaged(), "Fabric deselected compatible OptiFine");
             await(() -> clear("OptiFabric").isVisible(), () -> {
                 check(nodes(bridge).anyMatch(node -> node instanceof Label label && "1.14.3".equals(label.getText())),
@@ -151,7 +167,47 @@ public final class LiteLoaderUiRegression {
             check(http.cleanroomRequests == 2, "Existing Cleanroom did not reload its official catalog");
             check(clear("Cleanroom").isVisible(), "Renamed Cleanroom instance was not preselected in modification");
             System.out.println("LiteLoader/Cleanroom transitions, compatibility, visibility and preselection for an existing renamed Cleanroom instance passed");
-            stage.close(); http.close(); Platform.exit();
+            verifySelectionMotion();
+        });
+    }
+
+    static void verifySelectionMotion() {
+        var options = new AppearanceOptions();
+        var game = installedCleanroom.directory().getParent().getParent();
+        page = new VanillaDownloadPage(http, new VanillaInstaller(http, game), options,
+                new Notifications(frame, new Button()), ignored -> {}, () -> false, new TaskMonitor(options),
+                () -> {}, OptiFabricRegression.resources(http, "a".repeat(40), 1));
+        var view = (StackPane) page.view();
+        frame.setCenter(view);
+        await(() -> view.getChildren().getFirst() instanceof ScrollPane, () -> {
+            var list = (ScrollPane) view.getChildren().getFirst();
+            var category = card("正式版（1）");
+            ((Button) category.lookup(".pcl-card-toggle")).fire();
+            var open = row(card("最新版本"), "1.12.2 ");
+            open.fire();
+            open.fire();
+            check(view.getChildren().size() == 2, "Repeated click created duplicate pages");
+            var layout = (StackPane) view.getChildren().getLast();
+            var details = (ScrollPane) layout.getChildren().getFirst();
+            check(details.getOpacity() == 0 && details.getContent().getTranslateX() == 50
+                    && list.isMouseTransparent(), "Install page did not start off to the right");
+            await(() -> !layout.isMouseTransparent(), () -> {
+                check(!list.isVisible() && list.getContent().getTranslateX() == -50
+                        && details.getContent().getTranslateX() == 0 && details.getOpacity() == 1,
+                        "Forward transition did not settle");
+                var pill = (Button) layout.lookup(".floating-pill");
+                var back = nodes(layout).filter(n -> "返回版本列表".equals(n.getAccessibleText())).findFirst().orElseThrow();
+                ((Button) back).fire();
+                check(list.isVisible() && list.getOpacity() == 0 && pill.isMouseTransparent(),
+                        "Back did not animate or locked button remained clickable");
+                await(() -> !list.isMouseTransparent(), () -> {
+                    check(view.getChildren().size() == 1 && list.getContent().getTranslateX() == 0
+                            && list.getOpacity() == 1 && category.isExpanded() && pill.getScene() == null,
+                            "Catalog state lost or install overlay left behind");
+                    System.out.println("PASS: catalog and install slide, repeat click, back and expanded category");
+                    stage.close(); http.close(); Platform.exit();
+                });
+            });
         });
     }
     static final class Fixture extends RegressionHttpClient {
@@ -183,7 +239,7 @@ public final class LiteLoaderUiRegression {
             else if (path.endsWith("maven-metadata.xml")) body = "<metadata><versioning><versions><version>1.12.2-14.23.5.2854</version></versions></versioning></metadata>";
             else if (path.endsWith("/optifine/versionList")) body = "[{\"filename\":\"OptiFine_1.12.2_HD_U_G5.jar\",\"forge\":\"14.23.5.2854\"},"
                     + "{\"filename\":\"OptiFine_1.20.1_HD_U_I6.jar\",\"forge\":\"47.2.18\"}]";
-            else if (path.equals("/v2/versions/loader/1.20.1")) body = "[{\"loader\":{\"version\":\"0.16.14\",\"stable\":true}}]";
+            else if (path.endsWith("/v2/versions/loader/1.20.1")) body = "[{\"loader\":{\"version\":\"0.16.14\",\"stable\":true}}]";
             else if (path.endsWith("/downloads")) body = "<html></html>";
             else body = "[]";
             T value = (T)body;

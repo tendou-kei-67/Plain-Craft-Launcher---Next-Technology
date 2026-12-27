@@ -31,26 +31,38 @@ public final class LocalServers {
 
         /** Resolve the icon on the host. Never send the server directory to the browser. */
         public byte[] iconPng() throws IOException {
-            var file = directory.resolve("server-icon.png");
-            if (Files.isRegularFile(file, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
-                try (var in = Files.newInputStream(file, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
-                    var bytes = in.readNBytes(1048577);
-                    if (bytes.length <= 1048576 && bytes.length >= 24) {
-                        var header = java.nio.ByteBuffer.wrap(bytes);
-                        int w = header.getInt(16), h = header.getInt(20);
-                        if (header.getLong(0) == 0x89504e470d0a1a0aL && header.getInt(12) == 0x49484452
-                                && w > 0 && h > 0 && w <= 1024 && h <= 1024) {
-                            var image = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(bytes));
-                            var png = new java.io.ByteArrayOutputStream();
-                            if (image != null && javax.imageio.ImageIO.write(image,"png",png)) return png.toByteArray();
-                        }
-                    }
-                } catch (IOException | IllegalArgumentException ignored) { /* Invalid or updating icon. */ }
-            }
-            try (var in = LocalServers.class.getResourceAsStream("/io/pclnt/ui/" + defaultIcon())) {
+            var png = readIcon(directory.resolve("server-icon.png"));
+            return png == null ? duke(defaultIcon()) : png;
+        }
+
+        public static byte[] duke(String resource) throws IOException {
+            if (!resource.matches("reference-icons/Duke-[AB][.]png")) throw new IOException("无效的默认图标");
+            try (var in = LocalServers.class.getResourceAsStream("/io/pclnt/ui/" + resource)) {
                 if (in == null) throw new IOException("缺少默认服务器图标");
                 return in.readAllBytes();
             }
+        }
+
+        public static boolean validIcon(byte[] bytes) {
+            if (bytes.length > 1048576 || bytes.length < 24) return false;
+            var header = java.nio.ByteBuffer.wrap(bytes);
+            int w = header.getInt(16), h = header.getInt(20);
+            return header.getLong(0) == 0x89504e470d0a1a0aL && header.getInt(12) == 0x49484452
+                    && w > 0 && h > 0 && w <= 1024 && h <= 1024;
+        }
+
+        public static byte[] readIcon(Path file) {
+            if (Files.isRegularFile(file, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                try (var in = Files.newInputStream(file, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                    var bytes = in.readNBytes(1048577);
+                    if (validIcon(bytes)) {
+                        var image = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(bytes));
+                        var png = new java.io.ByteArrayOutputStream();
+                        if (image != null && javax.imageio.ImageIO.write(image,"png",png)) return png.toByteArray();
+                    }
+                } catch (IOException | IllegalArgumentException ignored) { /* Invalid or updating icon. */ }
+            }
+            return null;
         }
     }
 
@@ -160,14 +172,14 @@ public final class LocalServers {
             if (fallback == null || fallback.version.isEmpty()) fallback = core;
         }
         String version = fallback == null ? "" : fallback.version;
-        for (var loader : List.of("net/neoforged/neoforge", "net/minecraftforge/forge")) {
+        for (var loader : List.of("net/neoforged/neoforge", "net/neoforged/forge", "net/minecraftforge/forge")) {
             var base = dir.resolve("libraries").resolve(loader);
             if (!Files.isDirectory(base)) continue;
             try (var versions = Files.list(base)) {
                 var args = versions.filter(p -> present(p, "win_args.txt", "unix_args.txt")).findFirst();
                 if (args.isPresent()) {
                     boolean neo = loader.contains("neoforged");
-                    return new Core(neo ? "NeoForge" : "Forge", neo ? version : mcVersion(lower(args.get())));
+                    return new Core(neo ? "NeoForge" : "Forge", loader.endsWith("/neoforge") ? version : mcVersion(lower(args.get())));
                 }
             }
         }
@@ -197,6 +209,7 @@ public final class LocalServers {
         String type = server.type();
         if (type.equals("Forge") || type.equals("NeoForge")) {
             Path base = root.resolve(type.equals("Forge") ? "libraries/net/minecraftforge/forge" : "libraries/net/neoforged/neoforge");
+            if (type.equals("NeoForge") && Files.notExists(base)) base = root.resolve("libraries/net/neoforged/forge");
             if (Files.isDirectory(base)) {
                 try (var dirs = Files.list(base)) {
                     var args = dirs.map(dir -> dir.resolve(windows ? "win_args.txt" : "unix_args.txt"))

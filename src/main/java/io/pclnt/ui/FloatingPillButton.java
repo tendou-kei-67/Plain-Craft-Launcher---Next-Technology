@@ -9,6 +9,8 @@ import javafx.scene.layout.StackPane;
 
 /** Text action with a fixed hit area and an independently animated face. */
 final class FloatingPillButton extends Button {
+    private final ParallelTransition entrance;
+
     FloatingPillButton(String title, String icon, double size, Runnable action) {
         super(title);
         getStyleClass().add("floating-pill");
@@ -46,7 +48,7 @@ final class FloatingPillButton extends Button {
         scaleYProperty().bind(scaleXProperty());
         setOpacity(0);
         setMouseTransparent(true);
-        var entrance = new ParallelTransition(
+        entrance = new ParallelTransition(
                 UiMotion.track(opacityProperty(), 1, 50, 80, Interpolator.LINEAR),
                 UiMotion.track(scaleXProperty(), 1, 50, 400,
                         UiMotion.additive(.85, 160, 400, UiMotion.OUT_MIDDLE, UiMotion.BACK_MIDDLE)));
@@ -61,5 +63,13 @@ final class FloatingPillButton extends Button {
                 setMouseTransparent(false);
             }
         });
+    }
+
+    ParallelTransition exitMotion() {
+        entrance.pause();
+        setMouseTransparent(true);
+        return new ParallelTransition(
+                UiMotion.track(opacityProperty(), 0, 50, 50, Interpolator.LINEAR),
+                UiMotion.track(scaleXProperty(), 0, 0, 100, UiMotion.IN_WEAK));
     }
 }

@@ -9,6 +9,7 @@
 <?import javafx.scene.layout.BorderPane?>
 <?import javafx.scene.layout.ColumnConstraints?>
 <?import javafx.scene.layout.GridPane?>
+<?import javafx.scene.layout.FlowPane?>
 <?import javafx.scene.layout.HBox?>
 <?import javafx.scene.layout.RowConstraints?>
 <?import javafx.scene.layout.VBox?>
@@ -37,22 +38,25 @@
                      <RowConstraints />
                   </rowConstraints>
                     </GridPane>
-                    <GridPane hgap="24">
-                        <columnConstraints>
-                            <ColumnConstraints percentWidth="50" />
-                            <ColumnConstraints percentWidth="50" />
-                        </columnConstraints>
+                    <FlowPane hgap="24" vgap="10">
                         <CheckBox fx:id="remoteEnabled" mnemonicParsing="false" text="开启远程访问" />
-                        <CheckBox fx:id="beginner" mnemonicParsing="false" selected="true" text="新手模式" GridPane.columnIndex="1" />
-                  <rowConstraints>
-                     <RowConstraints />
-                  </rowConstraints>
-                    </GridPane>
+                        <CheckBox fx:id="allowHttp" disable="true" mnemonicParsing="false" text="关闭强制 HTTPS" />
+                        <CheckBox fx:id="autoRemote" disable="true" mnemonicParsing="false" text="自动开启远程访问" />
+                        <CheckBox fx:id="beginner" mnemonicParsing="false" selected="true" text="新手模式" />
+                    </FlowPane>
+                    <FlowPane fx:id="webBackground" alignment="CENTER_LEFT" hgap="10" vgap="7" disable="true">
+                        <Label text="网页背景" />
+                        <Button fx:id="webImage" text="选择图片" styleClass="outline-button" />
+                        <Button fx:id="webFolder" text="选择图片文件夹" styleClass="outline-button" />
+                        <Button fx:id="webClear" text="清除" styleClass="outline-button" />
+                        <Label fx:id="webSource" text="内置 · 雪中小屋" maxWidth="210" />
+                    </FlowPane>
                     <HBox fx:id="remoteInfo" alignment="CENTER_LEFT" spacing="10" managed="false" visible="false">
                         <Label fx:id="address" minWidth="0" wrapText="true" maxWidth="Infinity" HBox.hgrow="ALWAYS" />
                         <Button fx:id="copyAddress" text="复制地址" styleClass="outline-button" />
                         <Button fx:id="applyRemote" text="应用更改" styleClass="outline-button, accent-button" />
                     </HBox>
+                    <CheckBox fx:id="startAtLogin" mnemonicParsing="false" text="开机自启动PCL-NT" />
                 </VBox>
             </VBox>
             <VBox styleClass="pcl-card">

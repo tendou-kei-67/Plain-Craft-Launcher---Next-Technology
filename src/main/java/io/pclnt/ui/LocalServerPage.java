@@ -1,9 +1,11 @@
 package io.pclnt.ui;
 
 import io.pclnt.minecraft.LocalServerProcess;
+import io.pclnt.minecraft.CommunityResources;
 import io.pclnt.minecraft.LocalServers;
 import io.pclnt.minecraft.LocalServers.Server;
 import io.pclnt.server.PanelHost;
+import io.pclnt.ui.ServerData.State;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.HashMap;
@@ -47,17 +49,29 @@ final class LocalServerPage implements PanelHost.Controls {
     @FXML private Label heading1, empty1;
     @FXML private Button importserveronline;
     private final ServerSettings settingsModel;
+    private final SidebarItem list;
     private final RemoteServerList remote;
     private final Map<String, LocalRow> instances = new LinkedHashMap<>();
-    private record LocalRow(Server server, Button start, Button stop, Label status, Label name, Label description, ServerData data) {}
+    private record LocalRow(Server server, Button start, Button stop, Label name, Label description, ServerData data,ServerWeb web) {}
+    private final CommunityResources catalog;
+    private final ResourceFavorites favorites;
     private final Path storage;
     private final java.util.Set<Path> restarting=new java.util.HashSet<>();
     private boolean disposed;
+    private final java.util.concurrent.ScheduledExecutorService timer=java.util.concurrent.Executors
+            .newScheduledThreadPool(2,Thread.ofVirtual().name("server-jobs-",0).factory());
     private final LocalServers servers;
     private final Notifications notifications;
     private final Consumer<Server> openDetail;
 
     LocalServerPage(Path data, Notifications notifications, Consumer<Server> openDetail) throws IOException {
+        this(data,notifications,openDetail,null,null);
+    }
+
+    LocalServerPage(Path data, Notifications notifications, Consumer<Server> openDetail,
+                    CommunityResources catalog,ResourceFavorites favorites) throws IOException {
+        this.catalog=catalog;
+        this.favorites=favorites;
         this.servers = new LocalServers(data);
         this.storage = data.resolve("server-details");
         this.notifications = notifications;
@@ -71,7 +85,7 @@ final class LocalServerPage implements PanelHost.Controls {
         CardHover.install(serverCard, heading);
         importServer.getStyleClass().addAll("outline-button", "accent-button");
         createServer1.getStyleClass().add("outline-button");
-        createServer1.setDisable(true);
+        createServer1.disableProperty().bind(importServer.disabledProperty());
         importServer.setOnAction(event -> chooseFolder());
         rows.getChildren().clear();
         empty.managedProperty().bind(empty.visibleProperty());
@@ -102,7 +116,7 @@ final class LocalServerPage implements PanelHost.Controls {
         settings.setCenter(sectionScroll(settings.getCenter()));
         serverPage.setCenter(content.host());
         var group = new ToggleGroup();
-        var list = SidebarItem.page(listTitle.getText(), "lucide/server", 17, group, () -> content.show(scroll));
+        list = SidebarItem.page(listTitle.getText(), "lucide/server", 17, group, () -> content.show(scroll));
         var setup = SidebarItem.page(settingsTitle.getText(), "lucide/settings", 18, group, () -> content.show(settings));
         serverSidebar.getChildren().setAll(list, setup);
         list.toggle().fire();
@@ -110,6 +124,47 @@ final class LocalServerPage implements PanelHost.Controls {
     }
 
     Node view() { return serverPage; }
+
+    void onAlert(java.util.function.Consumer<ServerAlerts.Target> open) { settingsModel.alerts.onOpen(open); }
+    void showList() { list.toggle().fire(); }
+    Server serverForAlert(String id) {
+        var row = instances.get(id);
+        return row == null ? null : row.server();
+    }
+
+    void onCreate(Runnable open) { createServer1.setOnAction(event -> open.run()); }
+
+    private final Map<Integer,Path> pending = new LinkedHashMap<>();
+
+    String conflict(int port) {
+        if (pending.containsKey(port)) return "正在安装的服务器";
+        for (var row : instances.values()) if (row.data.port()==port) return row.data.name();
+        return null;
+    }
+
+    boolean reserve(int port, Path path) {
+        if (pending.containsKey(port) || pending.values().stream().anyMatch(p->p.startsWith(path)||path.startsWith(p))) return false;
+        pending.put(port,path);
+        return true;
+    }
+
+    void release(int port) { pending.remove(port); }
+
+    Server register(Path directory,Map<String,String> options) throws IOException {
+        var server=LocalServers.inspect(directory);
+        var data=new ServerData(server,storage.resolve(id(server)));
+        data.save(options);
+        return servers.add(directory);
+    }
+
+    void installed(Server server) {
+        if (disposed || instances.containsKey(id(server))) return;
+        try {
+            rows.getChildren().add(row(server));
+            empty.setVisible(false);
+            notifications.post("已创建服务器 "+data(server).name(),Notifications.Kind.SUCCESS);
+        } catch(IOException e){error("服务器条目加载失败",e);}
+    }
 
     private static ScrollPane sectionScroll(Node body) {
         var scroll = new SpringScrollPane(body);
@@ -125,7 +180,7 @@ final class LocalServerPage implements PanelHost.Controls {
         return UUID.nameUUIDFromBytes(server.directory().toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
     }
 
-    private static <T> T onFx(Callable<T> work) throws Exception {
+    static <T> T onFx(Callable<T> work) throws Exception {
         if (Platform.isFxApplicationThread()) return work.call();
         var task = new FutureTask<>(work);
         Platform.runLater(task);
@@ -139,13 +194,13 @@ final class LocalServerPage implements PanelHost.Controls {
             var s = row.server();
             var data=row.data();
             return new PanelHost.Item(entry.getKey(),data.name(),s.type(),data.metrics.version,data.port(),
-                    s.type().equals("不可用") ? "不可用" : row.status().getText().replaceFirst("^状态：",""),data.options.getProperty("address",s.address()));
+                    s.type().equals("不可用") ? "不可用" : data.state.get().listText,data.options.getProperty("address",s.address()));
         }).toList());
     }
 
     @Override public byte[] icon(String id) throws Exception {
         var row = onFx(() -> instances.get(id));
-        return row == null ? null : row.server().iconPng();
+        return row == null ? null : ServerIcons.display(row.data());
     }
 
     @Override public boolean action(String id,String command) throws Exception {
@@ -166,28 +221,77 @@ final class LocalServerPage implements PanelHost.Controls {
 
     ServerData data(Server server) { return instances.get(id(server)).data; }
 
+    @Override public Map<String,String> backgrounds(){return settingsModel.backgrounds.names();}
+    @Override public byte[] background(String key)throws IOException{return settingsModel.backgrounds.jpeg(key);}
+    @Override public Object inspect(String id,Map<String,String> args)throws Exception{
+        var row=onFx(()->instances.get(id));
+        if(row==null)throw new IOException("实例不存在");
+        if("live".equals(args.get("op"))){
+            var result=row.web.live(args);
+            result.put("state",onFx(()->row.data.state.get().detailText));
+            result.put("log",tail(id));
+            return result;
+        }
+        return row.web.inspect(args);
+    }
+
+    @Override public String upload(String id,Map<String,String> args,java.io.InputStream input)throws Exception{
+        var row=onFx(()->instances.get(id));
+        if(row==null)throw new IOException("实例不存在");
+        return row.web.upload(args,input);
+    }
+
+    @Override public Map<String,Object> view(String id,String tab)throws Exception{
+        var row=onFx(()->instances.get(id));
+        return row==null?Map.of():row.data.admin.view(tab,true);
+    }
+
+    @Override public String manage(String id,Map<String,String> args)throws Exception{
+        var row=onFx(()->instances.get(id));
+        if(row==null)throw new IOException("实例不存在");
+        var op=args.getOrDefault("op","");
+        if(List.of("restart","forceStop","forceRestart").contains(op)){
+            return onFx(()->{
+                if(row.data.state.get()==State.OFF || op.equals("restart") && row.data.state.get()!=State.RUNNING)
+                    throw new IOException("服务器状态已更改");
+                operate(row,!op.equals("forceStop"),!op.equals("restart"));
+                return "操作已提交";
+            });
+        }
+        if(op.equals("command")){
+            String cmd=args.getOrDefault("value","").strip();
+            return row.data.admin.execute(Map.of("op","command","value",cmd.startsWith("/")?cmd.substring(1):cmd),true);
+        }
+        if(ServerWeb.OPERATIONS.contains(op))return row.web.manage(args);
+        return row.data.admin.execute(args,true);
+    }
+
     Node detail(Server server,Consumer<String> title) throws IOException {
+        return detail(server,title,ServerLibraries.Services.OFFLINE);
+    }
+
+    Node detail(Server server,Consumer<String> title,ServerLibraries.Services services) throws IOException {
         var row=instances.get(id(server));
         row.data.reload();
-        return new ServerDetailPage(row.data,settingsModel,notifications,row.start,row.stop,row.status,
+        return new ServerDetailPage(row.data,settingsModel,notifications,
                 ()->sessions.get(server.directory()),(restart,force)->operate(row,restart,force),
                 ()->settingsModel.alerts.tail(id(server)),()->{
                     row.name.setText(row.data.name());
                     row.description.setText(row.data.motd.replaceAll("§.",""));
                     title.accept(row.data.name());
-                }).view();
+                },services).view();
     }
 
     private void operate(LocalRow row,boolean restart,boolean force) {
         var path=row.server.directory();
         var session=sessions.get(path);
         if (session==null) { if(!restart&&!force)row.start.fire(); return; }
-        if (!row.stop.isVisible())return;
+        if (!force && row.data.state.get()!=State.RUNNING) return;
         if(restart)restarting.add(path); else restarting.remove(path);
         if(force){
-            row.stop.setDisable(true);
-            row.status.setText("状态：停止中");
-            session.forceStop();
+            row.data.state.set(State.STOPPING);
+            // Before start() returns, its success handler will honour this request.
+            if (row.data.metrics.started!=0) session.forceStop();
         } else if (!row.stop.isDisabled()) row.stop.fire();
     }
 
@@ -250,12 +354,25 @@ final class LocalServerPage implements PanelHost.Controls {
         clip.setArcHeight(12);
         icon.getParent().setClip(clip);
         var data=new ServerData(server,storage.resolve(id(server)));
+        data.admin=new ServerAdmin(data,msg->Platform.runLater(()->{
+            if(!disposed)notifications.post(msg,Notifications.Kind.INFO);
+        }));
+        timer.execute(data.admin.players::detectMods);
+        timer.scheduleWithFixedDelay(data.admin::tick,2,2,TimeUnit.SECONDS);
         var name=(Label) fields.get("name");
         name.setText(data.name());
         ((Label) fields.get("type")).setText(server.type());
         ((Label) fields.get("description")).setText(server.description());
-        metric((Label) fields.get("version"), server.version(), "resource-version");
-        metric((Label) fields.get("port"), server.port() == 0 ? "" : "端口 " + server.port(), "lucide/server");
+        metric((Label) fields.get("version"), data.metrics.version, "resource-version");
+        var portLabel=(Label) fields.get("port");
+        metric(portLabel,"端口 "+data.port(),"lucide/server");
+        data.onConfig=()->Platform.runLater(()->{
+            name.setText(data.name());
+            ServerIcons.refresh(data, icon);
+            portLabel.setText("端口 "+data.port());
+            ((Label) fields.get("description")).setText(data.motd.replaceAll("§.",""));
+        });
+        ServerIcons.refresh(data, icon);
         metric((Label) fields.get("directory"), server.directory().toString(), "instance-folder");
         button.setAccessibleText(server.name() + "，" + server.type());
         button.setTooltip(new Tooltip(server.name() + "\n" + server.directory()));
@@ -269,30 +386,42 @@ final class LocalServerPage implements PanelHost.Controls {
         ((Shape) fields.get("stopIcon")).strokeProperty().bind(stop.textFillProperty());
         var status = (Label) fields.get("serverstatus");
         ((Label) fields.get("directory11")).setText("本机");
-        instances.put(id(server),new LocalRow(server,start,stop,status,name,(Label)fields.get("description"),data));
+        instances.put(id(server),new LocalRow(server,start,stop,name,(Label)fields.get("description"),data,new ServerWeb(data,catalog,favorites)));
         start.managedProperty().bind(start.visibleProperty());
         stop.managedProperty().bind(stop.visibleProperty());
         start.visibleProperty().bind(stop.visibleProperty().not());
         start.setDisable(server.type().equals("不可用"));
-        start.setOnAction(event -> launch(server, start, stop, status));
+        data.state.addListener((o,old,state)->{
+            boolean live=state==State.RUNNING || state==State.STOPPING;
+            status.setText("状态："+state.listText);
+            status.pseudoClassStateChanged(RUNNING,live);
+            ServerStartGraphic.update(start,state==State.STARTING,"启动");
+            start.setDisable(state!=State.OFF || server.type().equals("不可用"));
+            stop.setVisible(live);
+            stop.setDisable(state!=State.RUNNING);
+        });
+        start.setOnAction(event -> launch(server, start, stop, data));
         return row;
     }
 
-    private void launch(Server server, Button start, Button stop, Label status) {
-        var session = new LocalServerProcess(server);
-        if (sessions.putIfAbsent(server.directory(), session) != null) return;
-        start.setDisable(true);
-        status.setText("状态：启动中");
+    private void launch(Server server, Button start, Button stop, ServerData data) {
+        var session = new LocalServerProcess(server,data.options);
+        if (sessions.containsKey(server.directory()))return;
+        if (!data.admin.attach(session)){
+            notifications.post("正在处理服务器文件，请稍后再试",Notifications.Kind.INFO);
+            return;
+        }
+        sessions.put(server.directory(),session);
+        data.state.set(State.STARTING);
         var task = new Task<Process>() {
-            @Override protected Process call() throws IOException { return session.start(); }
+            @Override protected Process call() throws IOException { data.admin.players.detectMods();return session.start(); }
         };
         Runnable reset = () -> {
             sessions.remove(server.directory(), session);
-            status.pseudoClassStateChanged(RUNNING, false);
-            status.setText("状态：未开启");
-            stop.setVisible(false);
+            data.admin.detach();
             stop.setOnAction(null);
-            start.setDisable(false);
+            data.state.set(State.OFF);
+            if (restarting.remove(server.directory()) && !disposed) start.fire();
         };
         task.setOnFailed(event -> {
             reset.run();
@@ -300,17 +429,17 @@ final class LocalServerPage implements PanelHost.Controls {
         });
         task.setOnSucceeded(event -> {
             var process = task.getValue();
-            var data=data(server);
-            data.metrics.begin(process,settingsModel::pingInterval);
+            data.metrics.begin(process,settingsModel::pingInterval,()->Platform.runLater(()->{
+                if (disposed || sessions.get(server.directory())!=session || !process.isAlive()
+                        || data.state.get()!=State.STARTING) return;
+                data.state.set(State.RUNNING);
+                settingsModel.alerts.started(id(server),data.name());
+            }));
             settingsModel.alerts.monitor(id(server),data.name(),process,
                     line->data.metrics.accept(process,session.marker(),line));
-            status.setText("状态：运行中");
-            status.pseudoClassStateChanged(RUNNING, true);
-            stop.setVisible(true);
-            stop.setDisable(false);
+            if(data.state.get()==State.STOPPING) session.forceStop();
             stop.setOnAction(click -> {
-                stop.setDisable(true);
-                status.setText("状态：停止中");
+                data.state.set(State.STOPPING);
                 Thread.startVirtualThread(() -> {
                     try {
                         session.stop();
@@ -318,21 +447,19 @@ final class LocalServerPage implements PanelHost.Controls {
                         throw new IOException("服务端尚未退出，请查看控制台或稍后重试");
                     } catch (IOException | InterruptedException e) {
                         Platform.runLater(() -> {
-                            if (!process.isAlive()) return;
+                            if (!process.isAlive() || session.wasForced()) return;
                             restarting.remove(server.directory());
-                            status.setText("状态：运行中");
-                            stop.setDisable(false);
+                            data.state.set(State.RUNNING);
                             error(server.name() + " 停止失败", e);
                         });
                     }
                 });
             });
             process.onExit().thenAccept(exited -> Platform.runLater(() -> {
-                boolean requested = stop.isDisabled();
+                boolean requested = data.state.get()==State.STOPPING || disposed;
                 data.metrics.end();
                 settingsModel.alerts.exit(id(server),data.name(),exited.exitValue(),requested,session.wasForced());
                 reset.run();
-                if (restarting.remove(server.directory()) && !disposed) start.fire();
             }));
         });
         Thread.startVirtualThread(task);
@@ -340,6 +467,7 @@ final class LocalServerPage implements PanelHost.Controls {
 
     void dispose() {
         disposed=true;
+        timer.shutdownNow();
         restarting.clear();
         settingsModel.dispose();
         remote.dispose();

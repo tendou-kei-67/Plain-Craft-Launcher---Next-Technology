@@ -139,6 +139,19 @@ public final class InstallUiRegression {
                 check(text.contains("14%") && text.contains("22%") && text.contains("16%") && text.contains("✓") && text.contains("•••"), "Stage markers " + text);
                 check(((Label)frame.lookup(".task-summary")).getText().startsWith("总进度：44.00%"), "Stage progress not reflected in total");
                 check(((Label)frame.lookup(".task-stage-marker")).getWidth() == 50, "Original marker column width");
+                var completed = frame.lookupAll(".task-stage-marker").stream().map(Label.class::cast)
+                        .filter(label -> label.getText().equals("✓")).findFirst().orElseThrow();
+                var tick = completed.getGraphic().getLayoutBounds();
+                check(Math.abs(tick.getWidth() - 15) < .01 && Math.abs(tick.getHeight() - 12.5) < .01,
+                        "Completed checkmark stretched: " + tick);
+                var waiting = frame.lookupAll(".task-stage-marker").stream().map(Label.class::cast)
+                        .filter(label -> label.getText().equals("•••")).findFirst().orElseThrow();
+                var dots = (Group) waiting.getGraphic();
+                check(dots.getChildren().size() == 3 && dots.getLayoutBounds().getWidth() == 18, "Waiting marker span");
+                for (var dot : dots.getChildren()) {
+                    var bounds = dot.localToScene(dot.getBoundsInLocal());
+                    check(bounds.getWidth() == 4 && bounds.getHeight() == 4, "Waiting dot stretched: " + bounds);
+                }
                 var image = frame.snapshot(null, null);
                 var out = new java.awt.image.BufferedImage((int)image.getWidth(), (int)image.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
                 for (int y=0;y<out.getHeight();y++) for (int x=0;x<out.getWidth();x++) out.setRGB(x,y,image.getPixelReader().getArgb(x,y));

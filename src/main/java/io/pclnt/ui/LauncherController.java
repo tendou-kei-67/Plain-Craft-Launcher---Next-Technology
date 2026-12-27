@@ -65,7 +65,7 @@ public final class LauncherController {
     @FXML private Label versionCaption;
     @FXML private HBox versionButtons;
 
-    private enum Page { LAUNCH, DOWNLOAD, TASKS, MULTIPLAYER, SERVER, SERVER_DETAIL, TOOLS, SETTINGS, MORE, HELP_DETAIL, INSTANCES, INSTANCE_SETTINGS }
+    private enum Page { LAUNCH, DOWNLOAD, TASKS, MULTIPLAYER, SERVER, SERVER_CREATE, SERVER_DETAIL, TOOLS, SETTINGS, MORE, HELP_DETAIL, INSTANCES, INSTANCE_SETTINGS }
 
     private ViewTransition pages;
     private WindowChrome window;
@@ -231,7 +231,10 @@ public final class LauncherController {
     }
 
     private void bindGameFolder(Path folder) {
-        vanillaInstaller = new VanillaInstaller(minecraftClient, folder, appearanceOptions::downloadPreferences);
+        vanillaInstaller = new VanillaInstaller(minecraftClient, folder, appearanceOptions::downloadPreferences,
+                text -> notifications.post(text, Notifications.Kind.INFO),
+                text -> javafx.application.Platform.runLater(() ->
+                        PclDialogs.message(frame, "需要手动安装 Java", text, false)));
         vanillaDownloads = new VanillaDownloadPage(minecraftClient, vanillaInstaller, appearanceOptions, notifications, this::selectInstance,
                 () -> repairing || writingResource, tasks, this::showInstances, communityResources);
         modpacks = new ModpackImport(frame, new io.pclnt.minecraft.ModpackInstaller(minecraftClient, vanillaInstaller, communityResources),
@@ -282,6 +285,15 @@ public final class LauncherController {
             }
         });
         detailTitle = new DetailTitle(titleBar, brand, titleNavigation);
+        // Existing automatic jobs must run even when the user stays on the launch page.
+        if(java.nio.file.Files.isDirectory(appearanceOptions.directory.resolve("server-details")) ||
+                java.nio.file.Files.isRegularFile(appearanceOptions.directory.resolve("server-settings.properties"))){
+            javafx.application.Platform.runLater(()->{
+                if(localServers!=null || !stage.isShowing())return;
+                try{localServers=createLocalServers();}
+                catch(IOException e){notifications.post("加载服务器定时任务失败："+e.getMessage(),Notifications.Kind.ERROR);}
+            });
+        }
         themeMode.watch(stage);
         appearance.watch(stage);
         bedrockSession.watch(stage);
@@ -577,11 +589,48 @@ public final class LauncherController {
         select(Page.MULTIPLAYER, multiplayerTab, multiplayer.view());
     }
 
+    private LocalServerPage createLocalServers() throws IOException {
+        var servers = new LocalServerPage(appearanceOptions.directory, notifications, this::showServerDetail,
+                communityResources, resourceFavorites);
+        servers.onAlert(this::openServerAlert);
+        return servers;
+    }
+
+    private void openServerAlert(ServerAlerts.Target target) {
+        if (window == null || window.closing() || localServers == null) return;
+        var stage = (Stage) frame.getScene().getWindow();
+        if (!stage.isShowing()) {
+            stage.show();
+            javafx.application.Platform.setImplicitExit(true);
+            hiddenLaunchVisibility = 0;
+        }
+        stage.setIconified(false);
+        stage.toFront();
+        stage.requestFocus();
+        notifications.closeDrawer();
+        localServers.showList();
+        var server = localServers.serverForAlert(target.id());
+        if (target.destination() == ServerAlerts.Destination.LIST || server == null) {
+            showServers();
+            return;
+        }
+        if (page != Page.SERVER_DETAIL || !server.equals(pages.current().getUserData())) showServerDetail(server);
+        if (page == Page.SERVER_DETAIL && server.equals(pages.current().getUserData())) {
+            ServerAdminPage.reveal(pages.current(), target.destination());
+        }
+    }
+
     @FXML
     private void showServers() {
         try {
             if (localServers == null)
-                localServers = new LocalServerPage(appearanceOptions.directory, notifications, this::showServerDetail);
+                localServers = createLocalServers();
+            localServers.onCreate(() -> {
+                var page = new ServerCreatePage(localServers, minecraftClient, appearanceOptions.downloadPreferences(),
+                        vanillaInstaller, links, tasks, notifications, this::showTasks);
+                select(Page.SERVER_CREATE, serverTab, page.view());
+                detailTitle.show("创建服务器", this::showServers);
+            });
             select(Page.SERVER, serverTab, localServers.view());
         } catch (IOException e) {
             notifications.post("开服页面加载失败：" + VanillaDownloadPage.message(e), Notifications.Kind.ERROR);
@@ -591,7 +640,22 @@ public final class LauncherController {
     private void showServerDetail(io.pclnt.minecraft.LocalServers.Server server) {
         try {
             java.util.function.Consumer<String> title = name -> detailTitle.show("服务器详情 - " + name, this::showServers);
-            Node detail = localServers.detail(server,title);
+            var services = new ServerLibraries.Services(links, tasks, communityResources, resourceFavorites,
+                    () -> appearanceOptions.isVisible(AppearanceOptions.MOD_UPDATE), (kind, folder, project) -> {
+                var previous = pages.current();
+                openResourceDownloads(kind);
+                var resources = resourcePages.get(kind);
+                resources.useServerFolder(folder);
+                if (project == null) {
+                    resources.searchForInstance(localServers.data(server).metrics.version, server.type());
+                } else {
+                    resources.showFavorite(new ResourceFavorites.Entry(kind, project, ""), () -> {
+                        select(Page.SERVER_DETAIL, serverTab, previous);
+                        title.accept(localServers.data(server).name());
+                    });
+                }
+            });
+            Node detail = localServers.detail(server,title,services);
             detail.setUserData(server);
             select(Page.SERVER_DETAIL, serverTab, detail);
             title.accept(localServers.data(server).name());
@@ -841,6 +905,7 @@ public final class LauncherController {
     }
 
     private void clearDatapackWorld() {
+        resourcePages.values().forEach(page -> page.useServerFolder(null));
         var datapacks = resourcePages.get(CommunityResources.Kind.DATAPACK);
         if (datapacks != null) datapacks.useDatapackWorld(null);
     }
@@ -931,10 +996,6 @@ public final class LauncherController {
         if (instance == null) return "请先选择游戏实例。";
         if (closingGames) return "正在关闭 Minecraft，请稍候。";
         if (pendingLaunch != null) return "已有游戏正在启动中！";
-        // Each instance has a single launcher log and native library directory.
-        if (runningGames.stream().anyMatch(game -> game.instance.directory().equals(instance.directory()))) {
-            return "此实例正在运行，请选择其他实例。";
-        }
         if (repairing || writingResource || fromInstanceSettings && (communityTransfers > 0 || vanillaDownloads.isInstalling())) {
             return "请等待当前安装或补全任务结束。";
         }
@@ -961,14 +1022,14 @@ public final class LauncherController {
         if (server != null) notifications.post("正在连接到服务器 " + server.name() + "...", Notifications.Kind.INFO);
         String targetServer = server != null ? server.address() : world == null && !instanceSettings.server().autoJoin().get().isBlank()
                 ? instanceSettings.server().autoJoin().get() : null;
-        var launcher = gameLaunch;
+        var launcher = gameLaunch.forLaunch(instance, runningGames.stream().map(game -> game.log).toList());
         var launchedRoot = vanillaInstaller.root();
         var options = resolveInstanceOptions(instanceSettings);
         var gameDirectory = vanillaInstaller.gameDirectory(instance, options.isolated());
         boolean optimizeMemory = WindowsMemory.supported() && instanceSettings.optimizeBeforeLaunch(appearanceOptions);
         int visibility = test ? 1 : appearanceOptions.launchVisibility.get();
         var stage = (Stage) frame.getScene().getWindow();
-        var attempt = new LaunchAttempt(launchedRoot, gameDirectory, instance);
+        var attempt = new LaunchAttempt(launchedRoot, gameDirectory, instance, launcher.outputLog(instance));
         pendingLaunch = attempt;
         var task = new Task<Process>() {
             private io.pclnt.minecraft.Yggdrasil.Session validated;
@@ -1009,11 +1070,10 @@ public final class LauncherController {
                 javafx.application.Platform.runLater(() -> {
                     if (pendingLaunch != attempt || attempt.cancelled || !process.isAlive()) return;
                     gameProcessActive.set(true);
-                    if (test) GameLogWindow.show(stage, instance);
+                    if (test) GameLogWindow.show(stage, instance, attempt.log);
                 });
                 try {
-                    var log = instance.directory().resolve(GameCrashWatch.OUTPUT);
-                    attempt.watcher = new GameCrashWatch(log, launcher.checksCrashExitCode(instance));
+                    attempt.watcher = new GameCrashWatch(attempt.log, launcher.checksCrashExitCode(instance));
                     attempt.state = waitForGame(process, attempt.watcher);
                     attempt.checkCancelled();
                 } catch (Exception failure) {
@@ -1152,6 +1212,7 @@ public final class LauncherController {
         private final Path root;
         private final Path gameDirectory;
         private final VanillaInstaller.Instance instance;
+        private final Path log;
         private volatile boolean cancelled;
         private volatile boolean closeRequested;
         private volatile boolean crashed;
@@ -1162,10 +1223,11 @@ public final class LauncherController {
         private io.pclnt.minecraft.Yggdrasil.Session thirdParty;
         private Runnable cancel;
 
-        private LaunchAttempt(Path root, Path gameDirectory, VanillaInstaller.Instance instance) {
+        private LaunchAttempt(Path root, Path gameDirectory, VanillaInstaller.Instance instance, Path log) {
             this.root = root;
             this.gameDirectory = gameDirectory;
             this.instance = instance;
+            this.log = log;
         }
 
         private void checkCancelled() throws InterruptedException {
@@ -1186,7 +1248,7 @@ public final class LauncherController {
                         Thread.sleep(2000);
                         watcher.poll(false, false, process.isAlive() ? null : process.exitValue());
                         var report = GameCrashReport.collect(attempt.root, attempt.gameDirectory, attempt.instance,
-                                appearanceOptions.directory, watcher.output(), attempt.microsoft, attempt.thirdParty);
+                                appearanceOptions.directory, watcher.output(), attempt.microsoft, attempt.thirdParty, attempt.log.getParent());
                         javafx.application.Platform.runLater(() -> {
                             if (!window.closing()) GameCrashDialog.show(frame, report, notifications);
                         });
@@ -1323,7 +1385,7 @@ public final class LauncherController {
 
     private void select(Page target, ToggleButton tab, Node view) {
         navigation.selectToggle(tab);
-        if (target == page) {
+        if (target == page && (target != Page.SERVER_DETAIL || pages.current() == view)) {
             return;
         }
         page = target;

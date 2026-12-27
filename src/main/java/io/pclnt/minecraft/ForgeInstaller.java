@@ -62,6 +62,10 @@ public final class ForgeInstaller {
     }
 
     public List<Release> releases(Distribution distribution, String game) throws IOException, InterruptedException {
+        return listReleases(client,distribution,game);
+    }
+
+    static List<Release> listReleases(HttpClient client,Distribution distribution,String game) throws IOException,InterruptedException {
         if (distribution == Distribution.CLEANROOM) return CleanroomCatalog.releases(client, game);
         String neoPrefix = neoPrefix(game);
         if (distribution == Distribution.NEOFORGE && neoPrefix.isEmpty()) {
@@ -124,7 +128,7 @@ public final class ForgeInstaller {
         return distribution == Distribution.NEOFORGE && "1.20.1".equals(game);
     }
 
-    private static String repository(Distribution distribution, String game) {
+    static String repository(Distribution distribution, String game) {
         return legacyNeo(distribution, game) ? LEGACY_NEO_REPOSITORY : distribution.repository;
     }
 
@@ -193,7 +197,7 @@ public final class ForgeInstaller {
         int required = javaVersion == null ? 8 : javaVersion.get("majorVersion").getAsInt();
         var cleanroomEntry = cleanroom ? cleanroomEntry(jar) : null;
         if (cleanroomEntry != null) required = cleanroomEntry.javaMajor();
-        var executable = GameLaunch.javaExecutable(required);
+        var executable = GameLaunch.javaExecutable(required, vanilla);
         var profileFile = root.resolve("launcher_profiles.json");
         if ((cleanroomEntry == null || !cleanroomEntry.clientMode()) && Files.notExists(profileFile)) {
             Files.writeString(profileFile, "{\"profiles\":{},\"settings\":{}}", java.nio.file.StandardOpenOption.CREATE_NEW);

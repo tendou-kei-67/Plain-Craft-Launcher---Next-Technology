@@ -86,6 +86,34 @@ final class PclDialogs {
         return waitForMessage(owner, title, message, warning, ButtonType.OK, ButtonType.CANCEL) == ButtonType.OK;
     }
 
+    static void delayedWarning(Node owner, String title, String message, int seconds, Runnable confirmed) {
+        var remaining = new javafx.beans.property.SimpleIntegerProperty(seconds);
+        var body = caption(message);
+        // Start only once this warning reaches the front of the dialog queue.
+        var timer = new javafx.animation.Timeline();
+        body.sceneProperty().addListener((o, old, scene) -> {
+            if (scene == null) {
+                timer.stop();
+                return;
+            }
+            long start = System.nanoTime();
+            timer.getKeyFrames().setAll(new javafx.animation.KeyFrame(javafx.util.Duration.millis(100), event -> {
+                int elapsed = (int) java.util.concurrent.TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - start);
+                remaining.set(Math.max(0, seconds - elapsed));
+                if (remaining.get() == 0) timer.stop();
+            }));
+            timer.setCycleCount(javafx.animation.Animation.INDEFINITE);
+            timer.playFromStart();
+        });
+        var locked = remaining.greaterThan(0);
+        var handle = open(owner, title, body, 508, true, locked, null, result -> {
+            timer.stop();
+            if (result == ButtonType.OK && !locked.get()) confirmed.run();
+        }, ButtonType.OK, ButtonType.CANCEL);
+        handle.buttons.getFirst().textProperty().bind(Bindings.when(locked)
+                .then(remaining.asString("确定（%d 秒）")).otherwise("确定"));
+    }
+
     static void message(Node owner, String title, String message, boolean warning) {
         openMessage(owner, title, message, warning, ignored -> {}, ButtonType.OK);
     }

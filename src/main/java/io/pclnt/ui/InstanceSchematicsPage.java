@@ -103,7 +103,7 @@ final class InstanceSchematicsPage {
         var header = new HBox(sort);
         header.setAlignment(Pos.CENTER_RIGHT);
         var list = PclCard.fixedBody("", new VBox(8, header, rows));
-        var scroll = content(search, PclCard.fixedBody("", actions), list);
+        var scroll = content(PillSearch.wrap(search), PclCard.fixedBody("", actions), list);
         var listSurface = new StackPane(scroll);
         listView = listSurface;
 

@@ -45,7 +45,7 @@ final class ModRelationsPage {
         query.setPromptText("搜索模组：名称 / ModId / 依赖");
         query.getStyleClass().addAll("account-input", "help-search");
         query.textProperty().addListener(ignored -> render());
-        var view = content(PclCard.fixedBody("", controls), query, results);
+        var view = content(PclCard.fixedBody("", controls), PillSearch.wrap(query), results);
         view.setId("modRelationsPage");
         view.sceneProperty().addListener((obs, old, scene) -> {
             if (old != null && scene == null && running != null) running.cancel();

@@ -348,8 +348,8 @@ public final class OptiFineInstaller {
         }
     }
 
-    private static void runInstaller(Path jar, Path root, Path log, int required) throws IOException, InterruptedException {
-        var executable = GameLaunch.javaExecutable(required);
+    private void runInstaller(Path jar, Path root, Path log, int required) throws IOException, InterruptedException {
+        var executable = GameLaunch.javaExecutable(required, vanilla);
         Path bridge;
         try {
             bridge = Path.of(OptiFineInstallProcess.class.getProtectionDomain().getCodeSource().getLocation().toURI());

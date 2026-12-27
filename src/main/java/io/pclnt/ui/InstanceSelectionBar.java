@@ -59,6 +59,19 @@ final class InstanceSelectionBar {
         host.getChildren().add(card);
     }
 
+    // In the server view multiple lists share one viewport. Reserve space at the bottom
+    // of the page so selecting a row never pushes the next card out from under the mouse.
+    void overlayServer(StackPane host, Node list, Node content) {
+        StackPane.setAlignment(card, Pos.BOTTOM_CENTER);
+        var selecting = javafx.css.PseudoClass.getPseudoClass("selecting");
+        list.sceneProperty().addListener((o, old, scene) -> {
+            if (scene == null) host.getChildren().remove(card);
+            else host.getChildren().add(card);
+        });
+        card.visibleProperty().addListener(o -> content.pseudoClassStateChanged(selecting,
+                host.getChildren().stream().anyMatch(Node::isVisible)));
+    }
+
     void update(int count) {
         if (count == selectionCount) return;
         int previous = selectionCount;

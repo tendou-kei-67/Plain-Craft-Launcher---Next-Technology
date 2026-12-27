@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+resources="$(cd "$(dirname "$0")/../Resources" && pwd)"
+if ! home=$(/usr/libexec/java_home -F -v '21+' -a '@ARCH@' 2>/dev/null); then
+    /usr/bin/osascript -e 'display alert "PCL-NT" message "请先安装适用于 @ARCH@ 的 Java 21 或更高版本。"'
+    exit 1
+fi
+cd "$HOME"
+exec "$home/bin/java" -Xdock:name=PCL-NT "-Xdock:icon=$resources/PCL-NT.icns" -jar "$resources/PCL-NT.jar" "$@"

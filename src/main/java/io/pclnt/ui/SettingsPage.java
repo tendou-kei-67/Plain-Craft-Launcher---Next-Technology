@@ -94,11 +94,15 @@ final class SettingsPage {
                     }
                 });
         var rates = List.of(new Choice(0, "byte/s（字节）"), new Choice(1, "bit/s（比特）"));
+        var startup = new CheckBox("开机自启动PCL-NT");
+        LoginStartup.shared.bind(startup,settings.directory);
+        AppearanceControlMotion.install(startup);
         var taskSettings = content(PclCard.fixed("任务管理",
                 taskSetting("下载速度单位", combo(settings.downloadSpeedUnit, rates)),
                 taskSetting("磁盘使用量单位", combo(settings.diskSpeedUnit, rates)),
                 taskSetting("任务管理悬浮球", combo(settings.taskFloatMode, List.of(
-                        new Choice(0, "有任务时显示"), new Choice(1, "始终显示"), new Choice(2, "隐藏"))))));
+                        new Choice(0, "有任务时显示"), new Choice(1, "始终显示"), new Choice(2, "隐藏"))))),
+                PclCard.fixed("杂项",startup));
         var system = SidebarItem.page("其他", "setup-system", 16, group, () -> details.show(taskSettings));
         var gameManagement = managementSettings();
         var manage = SidebarItem.page("管理", "lucide/book-marked", 17, group, () -> details.show(gameManagement),

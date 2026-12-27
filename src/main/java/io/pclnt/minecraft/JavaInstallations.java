@@ -21,6 +21,11 @@ import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
 public final class JavaInstallations {
+    private static final java.util.concurrent.atomic.AtomicLong REVISION = new java.util.concurrent.atomic.AtomicLong();
+
+    public static long revision() { return REVISION.get(); }
+    static void runtimeInstalled() { REVISION.incrementAndGet(); }
+
     private static final boolean WINDOWS = com.sun.jna.Platform.isWindows();
     private static final String BINARY = WINDOWS ? "java.exe" : "java";
     private static final Pattern KEYWORD = Pattern.compile(

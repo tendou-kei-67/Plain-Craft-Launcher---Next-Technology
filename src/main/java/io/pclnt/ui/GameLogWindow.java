@@ -1,10 +1,10 @@
 package io.pclnt.ui;
 
 import io.pclnt.minecraft.VanillaInstaller.Instance;
-import io.pclnt.minecraft.GameCrashWatch;
 import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import javafx.animation.KeyFrame;
 import javafx.animation.Timeline;
 import javafx.concurrent.Task;
@@ -18,8 +18,7 @@ import javafx.util.Duration;
 final class GameLogWindow {
     private GameLogWindow() {}
 
-    static void show(Stage owner, Instance instance) {
-        var log = instance.directory().resolve(GameCrashWatch.OUTPUT);
+    static void show(Stage owner, Instance instance, Path log) {
         var console = new TextArea();
         console.setEditable(false);
         console.setStyle("-fx-font-family: monospace;");

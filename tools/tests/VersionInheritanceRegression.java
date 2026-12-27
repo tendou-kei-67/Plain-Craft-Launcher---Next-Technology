@@ -92,6 +92,7 @@ public final class VersionInheritanceRegression {
                 var index = JsonParser.parseString(new String(zip.getInputStream(zip.getEntry("modrinth.index.json")).readAllBytes(), java.nio.charset.StandardCharsets.UTF_8)).getAsJsonObject();
                 check(index.getAsJsonObject("dependencies").get("minecraft").getAsString().equals("1.20.1"), "Export used a parent folder name as Minecraft version");
             }
+            splitNativeLibraries();
             explicitJar();
             malformedChains();
             legacyArguments();
@@ -103,6 +104,44 @@ public final class VersionInheritanceRegression {
             javaLauncherMode();
         }
         System.out.println("Multilevel metadata, child classpath/JVM arguments, explicit client JAR and repair, canonical version destinations/export, cycles and legacy launch passed");
+    }
+
+    static void splitNativeLibraries() throws Exception {
+        // 1.15.2 declares the same coordinate twice with downloads.artifact in both entries.
+        String name = "fixture:common:1";
+        String classifier = "natives-" + VanillaInstaller.platform();
+        String nativePath = VanillaInstaller.mavenPath(name + ":" + classifier);
+        emptyJar(root.resolve("libraries").resolve(nativePath));
+        var artifact = json("{\"name\":\"fixture:common:1\",\"downloads\":{\"artifact\":{}}}");
+        artifact.getAsJsonObject("downloads").getAsJsonObject("artifact")
+                .addProperty("path", VanillaInstaller.mavenPath(name));
+        var nativeEntry = artifact.deepCopy();
+        var natives = new JsonObject();
+        natives.addProperty(VanillaInstaller.platform(), classifier);
+        nativeEntry.add("natives", natives);
+        var classifiers = new JsonObject();
+        var archive = new JsonObject();
+        archive.addProperty("path", nativePath);
+        classifiers.add(classifier, archive);
+        nativeEntry.getAsJsonObject("downloads").add("classifiers", classifiers);
+        for (boolean nativeFirst : List.of(false, true)) {
+            var instance = installer.instance("split-native-" + nativeFirst);
+            var profile = new JsonObject();
+            profile.addProperty("id", instance.id());
+            profile.addProperty("inheritsFrom", base.id());
+            var libs = new JsonArray();
+            libs.add(nativeFirst ? nativeEntry : artifact);
+            libs.add(nativeFirst ? artifact : nativeEntry);
+            profile.add("libraries", libs);
+            VanillaInstaller.publishVersion(instance, profile);
+            var merged = installer.launchVersion(instance).metadata().getAsJsonArray("libraries").asList().stream()
+                    .map(JsonElement::getAsJsonObject).filter(lib -> name.equals(VanillaInstaller.string(lib, "name"))).toList();
+            check(merged.size() == 1 && merged.getFirst().getAsJsonObject("downloads").has("artifact")
+                    && archive.equals(VanillaInstaller.nativeDownload(merged.getFirst())), "Lost split native: " + merged);
+            run(instance);
+            check(Files.isRegularFile(instance.directory().resolve("natives/fixture.txt")), "Native was not extracted");
+        }
+        System.out.println("Split Java/native libraries in both orders and real extraction passed");
     }
 
     static void explicitJar() throws Exception {

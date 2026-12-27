@@ -17,8 +17,6 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 public final class MicrosoftLogin {
-    /** Azure application (client) ID used for the device code flow when no override is provided. */
-    public static final String DEFAULT_CLIENT_ID = "041eb1d3-3069-4594-8044-99c0eec71989";
     public static final URI VERIFICATION_PAGE = URI.create("https://www.microsoft.com/link");
     /** Where Mojang reviews the Azure app ID before it may call the Minecraft services. */
     public static final URI APP_REVIEW_PAGE = URI.create("https://aka.ms/mce-reviewappid");

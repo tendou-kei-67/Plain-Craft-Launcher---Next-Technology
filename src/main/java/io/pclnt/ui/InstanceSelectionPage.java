@@ -61,7 +61,7 @@ final class InstanceSelectionPage {
     private final javafx.scene.layout.BorderPane view = new javafx.scene.layout.BorderPane();
     private final VBox groups = new VBox(15);
     private final TextField filter = new TextField();
-    private final VBox search = new VBox(filter);
+    private final VBox search = new VBox();
     private final ScrollPane list = content(groups);
     private final StackPane listHost = new StackPane(list);
     private List<Entry> entries = List.of();
@@ -87,6 +87,7 @@ final class InstanceSelectionPage {
         filter.setPromptText("搜索游戏实例");
         filter.setTooltip(new Tooltip("输入实例名称或 [游戏版本号] [模组加载器] 进行搜索"));
         filter.getStyleClass().addAll("account-input", "help-search");
+        search.getChildren().add(PillSearch.wrap(filter));
         list.getStyleClass().add("instance-select-list");
         search.getStyleClass().add("instance-select-search");
         var javaList = new javafx.scene.layout.BorderPane(listHost);

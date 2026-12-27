@@ -59,6 +59,15 @@ final class ViewTransition {
 
     Node current() { return requested; }
 
+    // If loading outlasted the previous page's exit, only the placeholder got an entrance.
+    void contentReady(Node view) {
+        if (view == requested && view == displayed && view.getScene() != null) {
+            if (motion != null) motion.stop();
+            view.applyCss();
+            enter(view, true);
+        }
+    }
+
     void show(Node next) {
         if (requested == next) {
             return;
@@ -234,9 +243,12 @@ final class ViewTransition {
     }
 
     private static void collectCards(Node node, List<Node> out) {
-        if (node instanceof VBox box && !(node instanceof PclCard)) {
-            box.getChildren().forEach(child -> collectCards(child, out));
-        } else if (node.isManaged()) {
+        if (!node.isManaged()) return;
+        // FXML cards use plain VBoxes. Keep the background, outline and controls on one track.
+        if (node instanceof Pane layout && !node.getStyleClass().contains("pcl-card")
+                && (layout instanceof VBox || layout.getStyleClass().contains("card-columns"))) {
+            layout.getChildren().forEach(child -> collectCards(child, out));
+        } else {
             out.add(node);
         }
     }
@@ -244,8 +256,11 @@ final class ViewTransition {
     private static Node right(Node view) {
         var right = view instanceof BorderPane pane ? pane.getCenter() : view;
         if (right != null && right.getProperties().get(ViewTransition.class) instanceof ViewTransition child) {
-            return child.displayed;
+            right = child.displayed;
         }
+        // A fixed overlay (e.g. task progress) must not replace the individual card transitions.
+        if (right instanceof StackPane && right.getProperties().get(ScrollPane.class) instanceof ScrollPane scroll)
+            return scroll;
         return right instanceof BorderPane pane && pane.getCenter() instanceof ScrollPane ? pane.getCenter() : right;
     }
 

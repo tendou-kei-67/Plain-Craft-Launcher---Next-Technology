@@ -2,6 +2,7 @@ package io.pclnt.ui;
 
 import io.pclnt.minecraft.VanillaCatalog;
 import io.pclnt.minecraft.VanillaInstaller;
+import io.pclnt.minecraft.InstanceMaintenance;
 import io.pclnt.minecraft.FabricMeta;
 import io.pclnt.minecraft.ForgeInstaller;
 import io.pclnt.minecraft.Modrinth;
@@ -10,16 +11,19 @@ import io.pclnt.minecraft.OptiFabricInstaller;
 import io.pclnt.minecraft.CommunityResources;
 import io.pclnt.minecraft.LiteLoaderInstaller;
 import java.net.http.HttpClient;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
-import java.util.stream.Collectors;
 import java.util.function.Consumer;
+import javafx.animation.Interpolator;
+import javafx.animation.ParallelTransition;
 import javafx.concurrent.Task;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.ProgressBar;
+import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextField;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.StackPane;
@@ -28,7 +32,7 @@ import javafx.scene.layout.VBox;
 import static io.pclnt.ui.LauncherController.*;
 
 final class VanillaDownloadPage {
-    private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("yyyy/MM/dd");
+    private static final DateTimeFormatter RELEASE_TIME = DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm");
     private final StackPane view = new StackPane();
     private final HttpClient client;
     private final VanillaInstaller installer;
@@ -44,6 +48,8 @@ final class VanillaDownloadPage {
     private final Consumer<VanillaInstaller.Instance> onInstalled;
     private final Runnable changeGameFolder;
     private VanillaCatalog catalog;
+    private ScrollPane catalogList;
+    private boolean switching;
     private Task<?> job;
     private boolean installing;
     private final java.util.function.BooleanSupplier repairing;
@@ -139,7 +145,7 @@ final class VanillaDownloadPage {
         var latest = new VBox(3);
         for (String id : java.util.stream.Stream.of(catalog.latestRelease(), catalog.latestSnapshot()).distinct().toList()) {
             catalog.versions().stream().filter(version -> version.id().equals(id)).findFirst()
-                    .ifPresent(version -> latest.getChildren().add(row(version)));
+                    .ifPresent(version -> latest.getChildren().add(versionRow(version, true)));
         }
         var list = content(PclCard.fixed("最新版本", latest));
         var cards = (VBox) list.getContent();
@@ -150,16 +156,20 @@ final class VanillaDownloadPage {
             }
             var rows = new VBox(2);
             for (var version : matches) {
-                rows.getChildren().add(row(version));
+                rows.getChildren().add(versionRow(version, false));
             }
             cards.getChildren().add(PclCard.foldable(category.title + "（" + matches.size() + "）", rows, false));
         }
+        catalogList = list;
         replace(list);
     }
 
-    private Button row(VanillaCatalog.Version version) {
-        return row(version.id(), version.category().title + "  ·  " + DATE.format(version.released()),
-                gameBlock(version), () -> showInstall(version));
+    private Button versionRow(VanillaCatalog.Version version, boolean latest) {
+        String description = RELEASE_TIME.format(version.released().atZoneSameInstant(ZoneId.systemDefault()));
+        if (latest) {
+            description = (version.id().equals(catalog.latestRelease()) ? "最新正式版，发布于 " : "最新预览版，发布于 ") + description;
+        }
+        return row(version.id(), description, gameBlock(version), () -> showInstall(version));
     }
 
     private static String gameBlock(VanillaCatalog.Version version) {
@@ -170,8 +180,6 @@ final class VanillaDownloadPage {
             case RELEASE -> "Grass";
         };
     }
-
-    private record Installed(VanillaInstaller.Instance instance, boolean newInstance, boolean newBase) {}
 
     static Button row(String name, String description, String block, Runnable open) {
         return row(name, description, PclArtwork.block(block, 28), open);
@@ -193,6 +201,7 @@ final class VanillaDownloadPage {
     }
 
     private void showInstall(VanillaCatalog.Version version) {
+        if (switching) return;
         var change = modification;
         var status = label("", "card-text");
         var progress = new ProgressBar(0);
@@ -200,11 +209,50 @@ final class VanillaDownloadPage {
         // The SVG paints 20 of its 24 viewBox units. Match the 18 px glyph in the PCL-CE reference.
         var install = new FloatingPillButton(change == null ? "开始下载" : change.reset() ? "开始重置" : "开始修改",
                 "lucide/download", 18.0 * 24 / 20, () -> {});
-        var back = TaskMonitor.iconButton("返回版本列表", "lucide/arrow-left", 17, this::showCatalog);
-        var versionName = label(version.id(), "install-version-name");
+        var back = TaskMonitor.iconButton("返回版本列表", "lucide/arrow-left", 17, () -> {});
+        var versionName = new TextField(version.id());
+        versionName.setId("installVersionName");
+        versionName.setAccessibleText("版本名称");
+        versionName.getStyleClass().addAll("account-input", "install-version-name");
+        versionName.setMinWidth(0);
+        HBox.setHgrow(versionName, javafx.scene.layout.Priority.ALWAYS);
+        versionName.setTextFormatter(new javafx.scene.control.TextFormatter<>(edit ->
+                edit.getControlNewText().length() <= 70 ? edit : null));
+        var errorText = label("", "home-hint-text");
+        var nameError = new StackPane(errorText);
+        nameError.setAlignment(Pos.CENTER_LEFT);
+        nameError.getStyleClass().addAll("home-hint", "home-hint-red", "install-name-error");
+        nameError.visibleProperty().bind(errorText.textProperty().isNotEmpty());
+        nameError.managedProperty().bind(nameError.visibleProperty());
+        class NameValidation {
+            private java.util.function.Function<String, String> validator;
+
+            void refresh() {
+                if (change != null) return;
+                validator = InstanceMaintenance.installNameValidator(installer);
+                check();
+            }
+
+            void check() {
+                String error = validator.apply(versionName.getText());
+                errorText.setText(error);
+                versionName.pseudoClassStateChanged(javafx.css.PseudoClass.getPseudoClass("invalid"), !error.isEmpty());
+                install.setDisable(installing || !error.isEmpty());
+            }
+        }
+        var validation = new NameValidation();
         var versionIcon = PclArtwork.block(gameBlock(version), 32);
-        var banner = change == null ? new HBox(12, back, versionIcon, versionName)
-                : new HBox(12, versionIcon, new VBox(3, label(change.target().id(), "install-version-name"), versionName));
+        var banner = change == null ? new HBox(9, back, versionIcon, versionName)
+                : new HBox(12, versionIcon, new VBox(3, label(change.target().id(), "install-version-name"),
+                        label(version.id(), "install-version-name")));
+        if (change == null) {
+            back.setMinSize(26, 26);
+            back.setPrefSize(26, 26);
+            back.setMaxSize(26, 26);
+            HBox.setMargin(back, new javafx.geometry.Insets(0, 4, 0, 0));
+            HBox.setMargin(versionName, new javafx.geometry.Insets(0, 3, 0, 0));
+            versionName.setOnAction(event -> { if (!install.isDisabled()) install.fire(); });
+        }
         banner.setAlignment(Pos.CENTER_LEFT);
         banner.getStyleClass().addAll("pcl-card", "install-banner");
         CardHover.install(banner, null);
@@ -372,6 +420,34 @@ final class VanillaDownloadPage {
             versionIcon.setImage(PclArtwork.blockImage(icon));
         };
         loaderCards.forEach(card -> card.selected.addListener(updateIcon));
+        if (change == null) {
+            var nameEdited = new javafx.beans.property.SimpleBooleanProperty();
+            versionName.textProperty().addListener((observable, previous, text) -> {
+                nameEdited.set(true);
+                validation.check();
+            });
+            javafx.beans.InvalidationListener updateName = ignored -> {
+                if (nameEdited.get()) return;
+                var name = new StringBuilder(version.id());
+                for (var card : List.of(fabricCard, legacyCard)) {
+                    var loader = card.selected.get();
+                    if (loader != null) name.append(card == legacyCard ? "-Legacy Fabric " : "-Fabric ")
+                            .append(loader.version().split("[+]", 2)[0]);
+                }
+                for (var card : List.of(forgeCard, neoCard, cleanroomCard)) {
+                    var loader = card.selected.get();
+                    if (loader != null) name.append("-").append(loader.distribution().title).append("_")
+                            .append(loader.version().split("[+]", 2)[0]);
+                }
+                if (liteCard.selected.get() != null) name.append("-LiteLoader");
+                var fine = optiFineCard.selected.get();
+                if (fine != null) name.append("-OptiFine_").append(fine.version().replace(' ', '_'));
+                versionName.setText(name.substring(0, Math.min(70, name.length())));
+                nameEdited.set(false);
+            };
+            loaderCards.forEach(card -> card.selected.addListener(updateName));
+            validation.refresh();
+        }
 
         var componentStatus = label("", "card-text");
         if (change != null) {
@@ -400,8 +476,9 @@ final class VanillaDownloadPage {
             install.setDisable(!previous.isEmpty());
         }
 
-        var items = new VBox(12, banner, hint, missingBridge, forgeCard.card, cleanroomCard.card, neoCard.card, fabricCard.card, legacyCard.card, apiCard.card,
+        var items = new VBox(12, banner, nameError, hint, missingBridge, forgeCard.card, cleanroomCard.card, neoCard.card, fabricCard.card, legacyCard.card, apiCard.card,
                 legacyApi.card, optiFineCard.card, optiFabricCard.card, liteCard.card);
+        VBox.setMargin(nameError, new javafx.geometry.Insets(3, 0, 0, 0));
         if (change != null) items.getChildren().add(1, gameChoice(version, change));
         var activity = new VBox(5, progress, status);
         activity.setVisible(false);
@@ -415,9 +492,14 @@ final class VanillaDownloadPage {
         footer.setMaxHeight(javafx.scene.layout.Region.USE_PREF_SIZE);
         var bottomSpace = new javafx.scene.layout.Region();
         bottomSpace.minHeightProperty().bind(footer.heightProperty().add(10));
-        var layout = new StackPane(content(items, bottomSpace), footer);
+        var details = content(items, bottomSpace);
+        var layout = new StackPane(details, footer);
         StackPane.setAlignment(footer, Pos.BOTTOM_CENTER);
         install.setOnAction(event -> {
+            if (switching) return;
+            validation.refresh();
+            if (install.isDisabled()) return;
+            String installName = change == null ? versionName.getText() : change.target().id();
             if (repairing.getAsBoolean()) {
                 notifications.post("请等待当前游戏、安装或补全任务结束。", Notifications.Kind.INFO);
                 return;
@@ -453,8 +535,8 @@ final class VanillaDownloadPage {
             status.setText("正在下载并校验文件……");
             installing = true;
             if (change != null) modifying.accept(true);
-            var task = new Task<Installed>() {
-                @Override protected Installed call() throws Exception {
+            var task = new Task<VanillaInstaller.Instance>() {
+                @Override protected VanillaInstaller.Instance call() throws Exception {
                     io.pclnt.minecraft.TaskIo.stage("vanilla-json", "下载原版 json 文件", -1, 1);
                     io.pclnt.minecraft.TaskIo.stage("vanilla-libraries", "下载原版支持库文件", -1, 1);
                     io.pclnt.minecraft.TaskIo.stage("vanilla-assets", "下载原版资源文件", -1, 1);
@@ -481,33 +563,29 @@ final class VanillaDownloadPage {
                         io.pclnt.minecraft.TaskIo.stage("liteloader-libraries", "下载 LiteLoader 支持库文件", -1, 1);
                     }
                     io.pclnt.minecraft.TaskIo.stage("install-game", "安装游戏", -1, 1);
-                    if (change != null) {
-                        var cache = java.nio.file.Files.createDirectories(installer.root().resolve(".pcl-nt-cache"));
-                        var temporary = java.nio.file.Files.createTempDirectory(cache, "modify-");
-                        var stage = installer.stageInstance(temporary);
-                        try {
-                            var candidate = installSelected(stage, java.util.Set.of(), true);
-                            if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
-                            io.pclnt.minecraft.InstanceMaintenance.replaceCore(installer, change.target(), stage, candidate, isolate);
-                            io.pclnt.minecraft.TaskIo.stage("install-game", "安装游戏", 1, 1);
-                            return new Installed(change.target(), false, false);
-                        } finally { cleanStage(temporary); }
-                    }
-                    var existing = installer.instances().stream().map(VanillaInstaller.Instance::id)
-                            .collect(Collectors.toSet());
-                    var instance = installSelected(installer, existing, false);
-                    io.pclnt.minecraft.TaskIo.stage("install-game", "安装游戏", 1, 1);
-                    return new Installed(instance, !existing.contains(instance.id()),
-                            !instance.id().equals(version.id()) && !existing.contains(version.id()));
+                    var cache = java.nio.file.Files.createDirectories(installer.root().resolve(".pcl-nt-cache"));
+                    var temporary = java.nio.file.Files.createTempDirectory(cache, change == null ? "install-" : "modify-");
+                    var stage = installer.stageInstance(temporary);
+                    try {
+                        var candidate = installSelected(stage);
+                        if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+                        VanillaInstaller.Instance result;
+                        if (change == null) {
+                            result = InstanceMaintenance.publishNew(installer, installName, stage, candidate, isolate);
+                        } else {
+                            result = change.target();
+                            InstanceMaintenance.replaceCore(installer, result, stage, candidate, isolate);
+                        }
+                        io.pclnt.minecraft.TaskIo.stage("install-game", "安装游戏", 1, 1);
+                        return result;
+                    } finally { cleanStage(temporary); }
                 }
 
-                private VanillaInstaller.Instance installSelected(VanillaInstaller targetInstaller,
-                        java.util.Set<String> existing, boolean staging) throws Exception {
-                    var targetForge = staging ? new ForgeInstaller(client, targetInstaller) : forge;
-                    var targetOptiFine = staging ? new OptiFineInstaller(client, targetInstaller) : optiFine;
-                    var targetLite = staging ? new LiteLoaderInstaller(client, targetInstaller) : liteLoader;
-                    java.util.function.Predicate<VanillaInstaller.Instance> isolated = instance -> staging
-                            || (existing.contains(instance.id()) ? appearance.isolated(instance.id()) : isolate);
+                private VanillaInstaller.Instance installSelected(VanillaInstaller targetInstaller) throws Exception {
+                    var targetForge = new ForgeInstaller(client, targetInstaller);
+                    var targetOptiFine = new OptiFineInstaller(client, targetInstaller);
+                    var targetLite = new LiteLoaderInstaller(client, targetInstaller);
+                    java.util.function.Predicate<VanillaInstaller.Instance> isolated = instance -> change != null || isolate;
                     if (liteRelease != null) return targetLite.install(version, liteRelease, forgeRelease, optiFineRelease,
                             isolated, this::updateProgress);
                     if (forgeRelease != null && optiFineRelease != null) {
@@ -533,7 +611,8 @@ final class VanillaDownloadPage {
                 if (change != null) modifying.accept(false);
                 progress.progressProperty().unbind();
                 items.setDisable(false);
-                install.setDisable(false);
+                if (change == null) validation.refresh();
+                else install.setDisable(false);
             };
             task.setOnSucceeded(done -> {
                 resetInstallation.run();
@@ -542,11 +621,9 @@ final class VanillaDownloadPage {
                 status.setText(change != null ? "实例核心已更新。" : selectInstalled
                         ? "安装完成。已将此版本设为启动版本。" : "安装完成。");
                 var result = task.getValue();
-                if (result.newBase()) appearance.initializeIsolation(version.id(),
-                        AppearanceOptions.isolateNewInstance(policy, false, nonRelease));
-                if (result.newInstance()) appearance.initializeIsolation(result.instance().id(), isolate);
-                if (change != null || selectInstalled) onInstalled.accept(result.instance());
-                notifications.post("已安装 " + result.instance().id(), Notifications.Kind.SUCCESS);
+                if (change == null) appearance.initializeIsolation(result.id(), isolate);
+                if (change != null || selectInstalled) onInstalled.accept(result);
+                notifications.post("已安装 " + result.id(), Notifications.Kind.SUCCESS);
             });
             task.setOnFailed(done -> {
                 resetInstallation.run();
@@ -579,16 +656,56 @@ final class VanillaDownloadPage {
                 status.setText("安装已取消，可以重新开始。");
             });
             job = task;
-            String installName = version.id()
-                    + (forgeRelease == null ? "" : "-" + forgeRelease.distribution().title + "_" + forgeRelease.version())
-                    + (loader == null ? "" : (selectedLegacy ? "-LegacyFabric_" : "-Fabric_") + loader.version())
-                    + (optiFineRelease == null ? "" : "-OptiFine_" + optiFineRelease.version());
-            if (liteRelease != null) installName += "-LiteLoader";
             tasks.start(change == null ? installName + " 安装" : change.target().id() + (change.reset() ? " 重置" : " 修改"),
-                    version.id(), task, false, change == null);
+                    installName, task, false, change == null);
         });
-        replace(layout);
+        if (change == null && catalogList != null) {
+            back.setOnAction(event -> switchSelection(layout, details, install, false));
+            switchSelection(layout, details, install, true);
+        } else {
+            replace(layout);
+        }
         loaderCards.stream().filter(card -> card.card.isVisible() || card.restoring).forEach(ComponentCard::request);
+    }
+
+    private void switchSelection(StackPane layout, ScrollPane details, FloatingPillButton install, boolean entering) {
+        if (switching) return;
+        switching = true;
+        var outgoing = entering ? catalogList : details;
+        var incoming = entering ? details : catalogList;
+        int offset = entering ? 50 : -50;
+        layout.setMouseTransparent(true);
+        catalogList.setMouseTransparent(true);
+        incoming.setOpacity(0);
+        incoming.getContent().setTranslateX(offset);
+        incoming.setVvalue(incoming.getVmin());
+        if (entering) {
+            view.getChildren().add(layout);
+        } else {
+            catalogList.setManaged(true);
+            catalogList.setVisible(true);
+        }
+
+        // PCL-2 SelectPageSwitch: the 100 ms entrance delay follows the 100 ms exit group.
+        // Move the scroll contents inside the viewport, keeping the floating action stationary.
+        var motion = new ParallelTransition(
+                UiMotion.track(outgoing.opacityProperty(), 0, 10, 70, Interpolator.LINEAR),
+                UiMotion.track(outgoing.getContent().translateXProperty(), -offset, 10, 90, Interpolator.LINEAR),
+                UiMotion.track(incoming.opacityProperty(), 1, 200, 70, Interpolator.LINEAR),
+                UiMotion.track(incoming.getContent().translateXProperty(), 0, 200, 160, UiMotion.OUT_EXTRA_STRONG));
+        if (!entering) motion.getChildren().add(install.exitMotion());
+        motion.setOnFinished(event -> {
+            if (entering) {
+                catalogList.setVisible(false);
+                catalogList.setManaged(false);
+                layout.setMouseTransparent(false);
+            } else {
+                view.getChildren().remove(layout);
+                catalogList.setMouseTransparent(false);
+            }
+            switching = false;
+        });
+        motion.play();
     }
 
     private static void cleanStage(java.nio.file.Path directory) {
@@ -604,7 +721,7 @@ final class VanillaDownloadPage {
         var search = new TextField();
         search.setPromptText("搜索 Minecraft 版本");
         search.getStyleClass().add("account-input");
-        var chooser = new VBox(8, search, rows);
+        var chooser = new VBox(8, PillSearch.wrap(search), rows);
         var card = PclCard.foldable("Minecraft", chooser, false);
         card.getStyleClass().add("install-component");
         card.pointRightWhenCollapsed();

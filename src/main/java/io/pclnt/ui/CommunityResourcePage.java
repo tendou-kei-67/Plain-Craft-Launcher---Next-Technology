@@ -112,6 +112,7 @@ final class CommunityResourcePage {
     private boolean preparingSave;
     private boolean checkingQuickDownload;
     private Path datapackWorld;
+    private Path serverFolder;
     private final Map<Kind, Path> lastFolders = new java.util.EnumMap<>(Kind.class);
 
     CommunityResourcePage(CommunityResources resources, Notifications notifications, HostServices links, Kind kind,
@@ -245,6 +246,7 @@ final class CommunityResourcePage {
     Node view() { return details.host(); }
 
     void useDatapackWorld(Path world) { datapackWorld = world; }
+    void useServerFolder(Path folder) { serverFolder = folder; }
 
     void showSearch() {
         searchVisible = true;
@@ -613,10 +615,16 @@ final class CommunityResourcePage {
         transferActive.accept(true);
         var selected = selectedInstance.get();
         var world = resourceKind == Kind.DATAPACK ? datapackWorld : null;
+        var serverTarget = resourceKind == kind ? serverFolder : null;
         var remembered = lastFolders.get(resourceKind);
         var prepare = new Task<Path>() {
             @Override protected Path call() throws Exception {
                 if (world != null) return io.pclnt.minecraft.WorldDatapacks.ensureFolder(world);
+                if (serverTarget != null) {
+                    if (!Files.isDirectory(serverTarget) || !serverTarget.equals(serverTarget.toRealPath()))
+                        throw new IOException("服务器资源目录已移动");
+                    return serverTarget;
+                }
                 if (remembered != null && Files.isDirectory(remembered)) return remembered;
                 var folder = ResourceDestination.suggestedFolder(installer, selected, resourceKind, file, isolated);
                 Files.createDirectories(folder);
@@ -650,7 +658,7 @@ final class CommunityResourcePage {
             else if (installWorld && installer.root().equals(folder)) {
                 notifications.post("未找到兼容的游戏实例，请选择目标实例的 saves 文件夹。", Notifications.Kind.INFO);
             }
-            started = chooseDestination(project, file, resourceKind, folder, world == null, installWorld);
+            started = chooseDestination(project, file, resourceKind, folder, world == null && serverFolder == null, installWorld);
         } finally {
             preparingSave = false;
             if (!started) transferActive.accept(false);
@@ -660,7 +668,7 @@ final class CommunityResourcePage {
     private boolean chooseDestination(Project project, CommunityResources.File file, Kind resourceKind, Path folder,
                                       boolean remember, boolean installWorld) {
         var picker = new FileChooser();
-        picker.setTitle(installWorld ? "选择世界安装位置 (saves 文件夹)" : "选择保存位置");
+        picker.setTitle(serverFolder != null ? "选择服务器资源保存位置" : installWorld ? "选择世界安装位置 (saves 文件夹)" : "选择保存位置");
         if (installWorld) picker.getExtensionFilters().add(new FileChooser.ExtensionFilter("世界文件", "*.zip"));
         if (resourceKind == Kind.MOD) {
             boolean liteMod = file.name().toLowerCase(Locale.ROOT).endsWith(".litemod");
@@ -858,6 +866,10 @@ final class CommunityResourcePage {
     }
 
     private void quickDownload(Project project, Kind kind) {
+        if (serverFolder != null) {
+            showProject(project, kind, new Filter("", "", ""), this::showSearch);
+            return;
+        }
         if (checkingQuickDownload) return;
         checkingQuickDownload = true;
         notifications.post("正在获取资源版本信息，请稍候……", Notifications.Kind.INFO);

@@ -194,11 +194,54 @@ public final class LaunchWindowUiRegression {
             } finally {
                 if (second.isAlive()) second.destroyForcibly();
             }
+            exerciseSameInstance(scene, instance);
             exerciseConcurrentLaunch(scene, instance);
             fx(() -> { stage.hide(); return null; });
-            System.out.println("Window gating, cancellation, independent exits and closing both game JVMs passed");
+            System.out.println("Window gating, cancellation, same and distinct instances, independent exits and close-all passed");
         } finally {
             Platform.exit();
+        }
+    }
+
+    private static void exerciseSameInstance(Scene scene, Path instance) throws Exception {
+        var children = new ArrayList<ProcessHandle>();
+        try {
+            prepareFixture(instance, true);
+            var first = startFixture(scene, instance, children);
+            await(() -> scene.lookup("#cancelMinecraftLaunch") == null && !button(scene, "playButton").isDisabled(),
+                    "The same instance could not be launched again");
+            var log = instance.resolve("logs/pcl-nt-launch.log");
+            var otherLog = instance.resolve("logs/pcl-nt-2/pcl-nt-launch.log");
+            var firstOutput = Files.readString(log);
+            check(firstOutput.contains("fixture-" + first.pid() + " natives"), "First game did not use the default paths");
+
+            prepareFixture(instance, false);
+            var pending = startFixture(scene, instance, children);
+            await(() -> Files.exists(instance.resolve("fixture.splash-shown")), "No second loader splash");
+            fx(() -> { button(scene, "cancelMinecraftLaunch").fire(); return null; });
+            await(() -> !pending.isAlive() && scene.lookup("#cancelMinecraftLaunch") == null,
+                    "Canceling the second copy did not work");
+            check(first.isAlive(), "Canceling the second copy stopped the first");
+
+            prepareFixture(instance, true);
+            var second = startFixture(scene, instance, children);
+            await(() -> scene.lookup("#cancelMinecraftLaunch") == null && first.isAlive() && second.isAlive(),
+                    "Two copies of the same instance did not reach the running state");
+            var secondOutput = Files.readString(otherLog);
+            check(secondOutput.contains("fixture-" + second.pid() + " pcl-nt-2") && firstOutput.equals(Files.readString(log)),
+                    "Game copies shared output or native files");
+            Files.createFile(instance.resolve("fixture.end." + first.pid()));
+            await(() -> !first.isAlive() && !button(scene, "playButton").isDisabled(), "First copy failed to exit");
+            prepareFixture(instance, true);
+            var third = startFixture(scene, instance, children);
+            await(() -> scene.lookup("#cancelMinecraftLaunch") == null && third.isAlive() && second.isAlive(),
+                    "Restarting the first copy affected the second");
+            check(secondOutput.equals(Files.readString(otherLog)), "A still active log was overwritten");
+            fx(() -> { button(scene, "closeMinecraftFloat").fire(); return null; });
+            await(() -> !second.isAlive() && !third.isAlive() && !button(scene, "playButton").isDisabled(),
+                    "Close-all did not stop both copies");
+        } finally {
+            children.stream().filter(ProcessHandle::isAlive).forEach(ProcessHandle::destroyForcibly);
         }
     }
 
@@ -207,16 +250,20 @@ public final class LaunchWindowUiRegression {
         Files.copy(firstInstance.resolve("fixture.jar"), otherInstance.resolve("fixture-other.jar"));
         Files.writeString(otherInstance.resolve("fixture-other.json"),
                 Files.readString(firstInstance.resolve("fixture.json")).replace("\"id\":\"fixture\"", "\"id\":\"fixture-other\""));
+        // Model Oracle javapath: only the child JVM of the second launch has a window.
+        Files.createFile(otherInstance.resolve("fixture.wrapper"));
         var children = new ArrayList<ProcessHandle>();
         try {
             prepareFixture(firstInstance, true);
             var first = startFixture(scene, firstInstance, children);
-            await(() -> scene.lookup("#cancelMinecraftLaunch") == null && button(scene, "playButton").isDisabled(),
-                    "The running instance should remain protected against a duplicate launch");
+            await(() -> scene.lookup("#cancelMinecraftLaunch") == null && !button(scene, "playButton").isDisabled(),
+                    "The first game did not release the launch controls");
 
             chooseInstance(scene, "fixture-other");
             prepareFixture(otherInstance, false);
             var pending = startFixture(scene, otherInstance, children);
+            await(() -> Files.exists(otherInstance.resolve("fixture.splash-shown")), "Child splash did not appear");
+            Thread.sleep(350);
             check(fx(() -> first.isAlive() && button(scene, "cancelMinecraftLaunch").isVisible()),
                     "Starting the second game interrupted the first one");
             fx(() -> { button(scene, "cancelMinecraftLaunch").fire(); return null; });
@@ -345,7 +392,7 @@ public final class LaunchWindowUiRegression {
 
     private static ProcessHandle fixtureProcess(Path pidFile) throws Exception {
         long pid = Long.parseLong(Files.readString(pidFile));
-        return ProcessHandle.current().children().filter(process -> process.pid() == pid).findFirst().orElseThrow();
+        return ProcessHandle.current().descendants().filter(process -> process.pid() == pid).findFirst().orElseThrow();
     }
 
     private static Button button(Scene scene, String id) { return (Button) scene.lookup("#" + id); }
@@ -376,20 +423,29 @@ public final class LaunchWindowUiRegression {
 
     public static final class FixtureGame {
         public static void main(String[] args) throws Exception {
+            if (Files.exists(Path.of("fixture.wrapper")) && !Boolean.getBoolean("fixture.child")) {
+                var child = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "javaw.exe").toString(),
+                        "-Xmx64m", "-Dfixture.child=true", "-Djava.library.path=" + System.getProperty("java.library.path"),
+                        "-cp", System.getProperty("java.class.path"),
+                        FixtureGame.class.getName()).inheritIO().start();
+                System.exit(child.waitFor());
+            }
             var window = new java.awt.Frame("SDL_app");
             java.awt.EventQueue.invokeAndWait(() -> {
                 window.setSize(400, 250);
                 window.setLocation(-1000, -1000);
                 window.setVisible(true);
             });
-            Files.writeString(Path.of("fixture.pid.tmp"), Long.toString(ProcessHandle.current().pid()));
+            long pid = ProcessHandle.current().pid();
+            System.out.println("fixture-" + pid + " " + Path.of(System.getProperty("java.library.path")).getFileName());
+            Files.writeString(Path.of("fixture.pid.tmp"), Long.toString(pid));
             Files.move(Path.of("fixture.pid.tmp"), Path.of("fixture.pid"));
             while (!Files.exists(Path.of("fixture.splash"))) Thread.sleep(100);
             java.awt.EventQueue.invokeAndWait(() -> window.setTitle("FML Test Fixture"));
             Files.createFile(Path.of("fixture.splash-shown"));
             while (!Files.exists(Path.of("fixture.ready"))) Thread.sleep(100);
             java.awt.EventQueue.invokeAndWait(() -> window.setTitle("Minecraft Fixture"));
-            while (!Files.exists(Path.of("fixture.end"))) Thread.sleep(100);
+            while (!Files.exists(Path.of("fixture.end")) && !Files.exists(Path.of("fixture.end." + pid))) Thread.sleep(100);
             java.awt.EventQueue.invokeAndWait(window::dispose);
         }
     }

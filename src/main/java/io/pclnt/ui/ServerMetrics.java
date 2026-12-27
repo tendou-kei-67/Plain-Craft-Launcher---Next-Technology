@@ -16,8 +16,12 @@ final class ServerMetrics {
     private static final Pattern PLAYER=Pattern.compile("(?:^|\\s)([a-zA-Z0-9_]{1,16}) (joined|left) the game\\s*$");
     private static final Pattern BEDROCK=Pattern.compile("Player (connected|disconnected): ([^,]+)");
     private static final Pattern VERSION=Pattern.compile("(?i)Starting minecraft server version (\\S+)");
+    private static final Pattern BEDROCK_VERSION=Pattern.compile("(?i)\\bVersion:\\s*([0-9]+(?:\\.[0-9]+){2,3})\\b");
+    private static final Pattern READY=Pattern.compile(
+            "(?i)(?:^|[\\s:])(?:Done\\s*\\([0-9.,]+\\s*(?:s|ns|ms)\\)[!.]?|Server started\\.?)(?:\\s|$)");
+    private static final Pattern PROXY_READY=Pattern.compile("(?i)\\bListening on (?:/|\\[)?\\S+:\\d+\\s*$");
     private static final Pattern FORMAT=Pattern.compile("\\x1B\\[[0-9;]*m|§.");
-    private static final Pattern TPS=Pattern.compile("(?i)(?:TPS from last [^:]+:|Mean TPS:|TPS:)\\s*\\*?([0-9]+(?:\\.[0-9]+)?)");
+    private static final Pattern TPS=Pattern.compile("(?i)(?:^|[\\s:])(?:TPS from last [^:]+:|Mean TPS:|TPS:)\\s*\\*?([0-9]+(?:\\.[0-9]+)?)");
     private static final com.sun.management.OperatingSystemMXBean OS=
             ManagementFactory.getOperatingSystemMXBean() instanceof com.sun.management.OperatingSystemMXBean bean?bean:null;
     private static long checked;
@@ -58,6 +62,7 @@ final class ServerMetrics {
     private volatile long logTpsTime, lastPing, lastSaved;
     private volatile double logTps=-1;
     private volatile boolean ready;
+    private Runnable onReady;
     volatile long started;
     volatile double latency=-1;
     volatile String version;
@@ -67,7 +72,7 @@ final class ServerMetrics {
 
     ServerMetrics(ServerData data) {
         this.data=data;
-        version=data.server.version();
+        version=data.server.version().isBlank()?data.options.getProperty("installedVersion",""):data.server.version();
         files=data.root.resolve("metrics");
         Thread.startVirtualThread(this::purge);
     }
@@ -76,11 +81,12 @@ final class ServerMetrics {
     int seconds() { return data.option("seconds",60,60,86400); }
     int retention() { return data.option("days",7,1,365); }
     int mask() { return data.option("mask",3,1,31); }
-    double allocated() { var p=probe; return p!=null?p.max: data.javaServer()?2048*MIB:0; }
+    double allocated() { var p=probe; return p!=null?p.max: data.javaServer()?data.option("heap",2048,128,1048576)*MIB:0; }
 
-    void begin(Process process,IntSupplier pingInterval) {
+    synchronized void begin(Process process,IntSupplier pingInterval,Runnable onReady) {
         running=process;
         ready=false;
+        this.onReady=onReady;
         started=System.currentTimeMillis();
         probe=null;
         latest=null;
@@ -100,22 +106,43 @@ final class ServerMetrics {
         });
     }
 
-    void end() { running=null; started=0; latency=-1; latest=null; probe=null; names.clear(); }
+    synchronized void end() {
+        running=null; onReady=null; ready=false;
+        started=0; latency=-1; latest=null; probe=null; names.clear();
+    }
 
-    boolean accept(Process owner,String marker,String line) {
+    private void markReady() {
+        if (ready) return;
+        ready=true;
+        var callback=onReady;
+        onReady=null;
+        callback.run();
+    }
+
+    synchronized boolean accept(Process owner,String marker,String line) {
         if (owner!=running) return line.startsWith(marker);
         if (line.startsWith(marker)) {
+            if(data.admin!=null && line.startsWith(marker+"player ")) {
+                data.admin.players.probe(line.substring(marker.length()+7));
+                return true;
+            }
             String[] values=line.substring(marker.length()).split(" ");
             if (values.length==5) try {
                 probe=new Probe(System.currentTimeMillis(),Long.parseLong(values[0]),Long.parseLong(values[1]),
                         Double.parseDouble(values[2]),Integer.parseInt(values[3]),Double.parseDouble(values[4]));
+                // The agent also reports heap usage before the game has started ticking.
+                if (probe.tps>0 && Double.isFinite(probe.tps)) markReady();
             } catch(NumberFormatException ignored) {}
             return true;
         }
-        var clean=FORMAT.matcher(line).replaceAll("");
+        var clean=FORMAT.matcher(line).replaceAll("").stripLeading();
+        if (clean.startsWith("> ")) clean=clean.substring(2);
         if(clean.contains("> "))return false;
-        if (clean.contains("Done (") || clean.contains("Server started.")) ready=true;
-        var v=VERSION.matcher(clean);
+        if(data.admin!=null)data.admin.observe(clean);
+        if (!ready && (READY.matcher(clean).find() ||
+                (Set.of("BungeeCord","Waterfall","Velocity").contains(data.server.type())
+                        && PROXY_READY.matcher(clean).find()))) markReady();
+        var v=(data.bedrock()?BEDROCK_VERSION:VERSION).matcher(clean);
         if (v.find()) version=v.group(1);
         var p=PLAYER.matcher(clean);
         var b=BEDROCK.matcher(clean);
@@ -125,6 +152,7 @@ final class ServerMetrics {
         if (tick.find()) {
             logTps=Math.min(20,Double.parseDouble(tick.group(1)));
             logTpsTime=System.currentTimeMillis();
+            if (logTps>0) markReady();
         }
         return false;
     }

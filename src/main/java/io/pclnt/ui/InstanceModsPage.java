@@ -32,6 +32,7 @@ import javafx.scene.AccessibleRole;
 import javafx.scene.control.ContextMenu;
 import javafx.scene.control.MenuButton;
 import javafx.scene.control.MenuItem;
+import javafx.scene.control.ScrollPane;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.TextField;
 import javafx.scene.control.ToggleGroup;
@@ -98,11 +99,15 @@ final class InstanceModsPage {
         deletePermanently.set(false);
         remove(List.copyOf(selected), permanently);
     });
-    private final InstanceSelectionBar selectionBar;
+    private InstanceSelectionBar selectionBar;
+    private final Button cancel = action("取消选择", "lucide/x", this::clearSelection);
     private List<Archive> archives = List.of();
     private List<Archive> shown = List.of();
     private Comparator<Archive> order = Comparator.comparing(this::title, String.CASE_INSENSITIVE_ORDER);
     private Task<List<Archive>> scan;
+    private ServerAdmin server;
+    private Consumer<InstanceModsPage> claimSelection;
+    private Consumer<Path> rename;
 
     InstanceModsPage(Path game, Kind kind, Parent owner, Notifications notifications, BooleanSupplier instanceBusy,
                      Consumer<Boolean> resourceWrite, TaskMonitor tasks, CommunityResources catalog,
@@ -124,52 +129,52 @@ final class InstanceModsPage {
         this.favorites = favorites;
         this.nameStyle = nameStyle;
         captureShift(delete, deletePermanently);
-        var cancel = action("取消选择", "lucide/x", () -> {
-            selected.clear();
-            refreshSelection();
-        });
-        selectionBar = kind == Kind.MOD
-                ? new InstanceSelectionBar(update, enable, disable, favorite, share, delete, cancel)
-                : new InstanceSelectionBar(update, favorite, share, delete, cancel);
         working.addListener(ignored -> refreshSelection());
     }
 
     Node view(Runnable browse, Consumer<Node> navigate) {
+        selectionBar = kind == Kind.MOD || kind == Kind.DATAPACK
+                ? new InstanceSelectionBar(update, enable, disable, favorite, share, delete, cancel)
+                : new InstanceSelectionBar(update, favorite, share, delete, cancel);
         search.setAccessibleText("搜索资源");
         search.setAccessibleHelp("按名称、描述或标签搜索");
-        search.getStyleClass().add("instance-resource-search-input");
+        search.setPromptText("搜索资源：名称 / 描述 / 标签");
         search.setTextFormatter(new javafx.scene.control.TextFormatter<>(change ->
                 change.getControlNewText().length() <= 50 ? change : null));
         search.textProperty().addListener(ignored -> render());
         search.disableProperty().bind(working);
-        var glass = label("", "instance-resource-search-icon");
-        PclArtwork.setIcon(glass, "lucide/search", 16);
-        glass.setMouseTransparent(true);
-        var prompt = label("搜索资源：名称 / 描述 / 标签", "instance-resource-search-prompt");
-        prompt.setMouseTransparent(true);
-        SettingsPage.bindVisible(prompt, search.textProperty().isEmpty());
-        var clearSearch = TaskMonitor.iconButton("清空搜索", "lucide/x", 12, search::clear);
-        SettingsPage.bindVisible(clearSearch, search.textProperty().isNotEmpty());
-        StackPane.setAlignment(glass, Pos.CENTER_LEFT);
-        StackPane.setMargin(glass, new Insets(0, 0, 0, 13));
-        StackPane.setAlignment(prompt, Pos.CENTER_LEFT);
-        StackPane.setMargin(prompt, new Insets(0, 40, 0, 38));
-        StackPane.setAlignment(clearSearch, Pos.CENTER_RIGHT);
-        StackPane.setMargin(clearSearch, new Insets(0, 10, 0, 0));
-        var searchBox = new StackPane(search, glass, prompt, clearSearch);
-        searchBox.getStyleClass().add("instance-resource-search");
-        var searchCard = PclCard.fixedBody("", searchBox);
-        searchCard.getStyleClass().add("instance-resource-search-card");
+        var searchCard = PillSearch.wrap(search);
+        searchCard.getStyleClass().add("instance-resource-search");
+        var export = button("导出信息", this::export);
+        var tools = toolbar(browse, export);
+        var management = PclCard.fixedBody("", tools);
+        var list = PclCard.fixedBody("", library());
+        list.getStyleClass().add("instance-resource-list-card");
+        var scroll = content(searchCard, management, list);
+        scroll.getStyleClass().add("instance-resources-scroll");
+        var empty = emptyLibraryCard(browse);
+        SettingsPage.bindVisible(empty, emptyLibrary);
+        SettingsPage.bindVisible(scroll, emptyLibrary.not());
+        var view = new StackPane(scroll, empty);
+        StackPane.setMargin(empty, new Insets(40));
+        selectionBar.overlay(view, list);
+        interactions(view, tools, export, navigate, view);
+        return view;
+    }
+
+    private FlowPane toolbar(Runnable browse, Button export) {
         var open = button("打开文件夹", this::openFolder);
         open.getStyleClass().add("accent-button");
         var install = button("从文件安装", this::chooseFiles);
         var browseButton = button("下载新资源", browse);
-        var export = button("导出信息", this::export);
         for (var item : List.of(open, install, browseButton, selectAll, export)) formatManageButton(item);
         install.disableProperty().bind(working);
         var tools = new FlowPane(15, 7, open, install, browseButton, selectAll, export);
         tools.getStyleClass().add("instance-resource-tools");
-        var management = PclCard.fixedBody("", tools);
+        return tools;
+    }
+
+    private VBox library() {
         var filterBox = new FlowPane(4, 3);
         filterBox.getStyleClass().add("instance-resource-filters");
         for (var filter : Filter.values()) {
@@ -195,19 +200,40 @@ final class InstanceModsPage {
         rows.getStyleClass().add("instance-resource-rows");
         var listBody = new VBox(10, heading, rows);
         listBody.getStyleClass().add("instance-resource-list-body");
-        var list = PclCard.fixedBody("", listBody);
-        list.getStyleClass().add("instance-resource-list-card");
-        var scroll = content(searchCard, management, list);
-        scroll.getStyleClass().add("instance-resources-scroll");
-        var empty = emptyLibraryCard(browse);
-        SettingsPage.bindVisible(empty, emptyLibrary);
-        SettingsPage.bindVisible(scroll, emptyLibrary.not());
-        var view = new StackPane(scroll, empty);
-        StackPane.setMargin(empty, new Insets(40));
-        selectionBar.overlay(view, list);
+        return listBody;
+    }
+
+    PclCard serverCard(String title, ServerAdmin admin, TextField query, ServerViewport viewport,
+                       Runnable browse, Consumer<InstanceModsPage> claim, Consumer<Path> rename) {
+        this.server = admin;
+        selectionBar = new InstanceSelectionBar(update, enable, disable, favorite, share, delete, cancel);
+        this.claimSelection = claim;
+        this.rename = rename;
+        search.textProperty().bind(query.textProperty());
+        search.textProperty().addListener(ignored -> render());
+        var export = button("导出信息", this::export);
+        var tools = toolbar(browse, export);
+        var list = PclCard.fixedBody(title, new VBox(11, tools, library()));
+        list.getStyleClass().add("sd-library");
+        var controls = new HBox(TaskMonitor.iconButton("刷新并检查更新", "lucide/refresh-cw", 15, this::refresh));
+        controls.setAlignment(Pos.CENTER_RIGHT);
+        list.setHeaderContent(controls);
+        selectionBar.overlayServer(viewport.actions, list, ((ScrollPane)viewport.current()).getContent());
+        interactions(list, tools, export, viewport::show, viewport.current());
+        return list;
+    }
+
+    void clearSelection() {
+        if (!selected.isEmpty()) {
+            selected.clear();
+            refreshSelection();
+        }
+    }
+
+    private void interactions(Node view, FlowPane tools, Button export, Consumer<Node> navigate, Node back) {
         if (kind == Kind.MOD) {
             Runnable openRelations = () -> navigate.accept(new ModRelationsPage(this::scanRelations, this::title,
-                    () -> navigate.accept(view)).view());
+                    () -> navigate.accept(back)).view());
             var relations = button("模组关系", openRelations);
             formatManageButton(relations);
             relations.disableProperty().bind(working);
@@ -248,7 +274,6 @@ final class InstanceModsPage {
         });
         refreshSelection();
         refresh();
-        return view;
     }
 
     private static void formatManageButton(Button button) {
@@ -366,6 +391,7 @@ final class InstanceModsPage {
         var task = new Task<Map<String, CommunityResources.File>>() {
             @Override protected Map<String, CommunityResources.File> call() throws Exception {
                 var info = instanceInfo.call();
+                if (kind == Kind.DATAPACK) return catalog.datapackUpdates(resources, info.gameVersion()).candidates();
                 var loaders = info.loaders().stream().map(value -> switch (value) {
                     case "Legacy Fabric" -> "fabric";
                     case "Cleanroom" -> "forge";
@@ -418,8 +444,8 @@ final class InstanceModsPage {
     private boolean accepts(Archive mod, Filter filter, Map<String, Integer> counts) {
         return switch (filter) {
             case ALL -> true;
-            case ENABLED -> kind == Kind.MOD && mod.state() == State.ENABLED;
-            case DISABLED -> kind == Kind.MOD && mod.state() == State.DISABLED;
+            case ENABLED -> (kind == Kind.MOD || server != null) && mod.state() == State.ENABLED;
+            case DISABLED -> (kind == Kind.MOD || server != null) && mod.state() == State.DISABLED;
             case UPDATE -> updateFor(mod) != null;
             case ERROR -> mod.state() == State.UNAVAILABLE;
             case DUPLICATE -> mod.ids().stream().anyMatch(id -> counts.getOrDefault(id, 0) > 1);
@@ -429,7 +455,10 @@ final class InstanceModsPage {
     private String title(Archive entry) {
         if (kind == Kind.MOD && nameStyle.getAsInt() == 1) return entry.fileName();
         var recognized = matches.get(entry);
-        return recognized == null ? entry.name() : recognized.project().localizedTitle();
+        if (recognized != null) return recognized.project().localizedTitle();
+        if (server != null && entry.name().startsWith("未识别"))
+            return entry.fileName().replaceFirst("(?i)[.](jar|zip|litemod)([.](disabled|old))?$", "");
+        return entry.name();
     }
 
     private int tagCount(Archive entry) {
@@ -456,7 +485,7 @@ final class InstanceModsPage {
         String file = mod.fileName().replaceFirst("(?i)\\.(jar|zip|litemod)(\\.(disabled|old))?$", "");
         if (kind == Kind.MOD && nameStyle.getAsInt() == 1) {
             details.add(recognized == null ? mod.name() : recognized.project().localizedTitle());
-        } else if (!mod.unpacked()) details.add(file);
+        } else if (!mod.unpacked() && (server == null || description.isBlank())) details.add(file);
         if (!description.isBlank()) {
             String singleLine = description.replaceAll("\\R+", " ");
             if (details.isEmpty()) details.add(singleLine);
@@ -498,7 +527,8 @@ final class InstanceModsPage {
         if (recognized != null && projectPage != null) actions.getChildren().add(TaskMonitor.iconButton(
                 "打开项目 " + title(mod), "lucide/globe", 15, () -> projectPage.accept(recognized.project())));
         actions.setAlignment(Pos.CENTER_RIGHT);
-        if (kind == Kind.MOD && mod.state() != State.UNAVAILABLE) {
+        if (rename != null) actions.getChildren().add(TaskMonitor.iconButton("重命名", "lucide/pencil", 15, () -> rename.accept(mod.path())));
+        if ((kind == Kind.MOD || server != null) && mod.state() != State.UNAVAILABLE) {
             boolean makeEnabled = mod.state() == State.DISABLED;
             var change = TaskMonitor.iconButton((makeEnabled ? "启用 " : "禁用 ") + mod.fileName(),
                     makeEnabled ? "lucide/circle-check" : "lucide/circle-minus", 15,
@@ -720,6 +750,7 @@ final class InstanceModsPage {
     }
 
     private void refreshSelection() {
+        if (!selected.isEmpty() && claimSelection != null) claimSelection.accept(this);
         visibleRows.forEach((archive, row) -> row.setSelected(selected.contains(archive)));
         selectionBar.update(selected.size());
         boolean all = !shown.isEmpty() && selected.containsAll(shown);
@@ -739,6 +770,10 @@ final class InstanceModsPage {
 
     private void changeEnabled(List<Archive> mods, boolean makeEnabled) {
         if (mods.isEmpty()) return;
+        if (kind != Kind.MOD) {
+            modify(makeEnabled ? "启用" : "禁用", () -> LocalMods.setEnabled(game, kind, mods, makeEnabled));
+            return;
+        }
         if (makeEnabled) {
             modify("启用", () -> LocalMods.setEnabled(game, mods, true));
         } else {
@@ -896,12 +931,15 @@ final class InstanceModsPage {
         working.set(true);
         resourceWrite.accept(true);
         var task = new Task<LocalMods.Batch>() {
-            @Override protected LocalMods.Batch call() throws Exception { return work.call(); }
+            @Override protected LocalMods.Batch call() throws Exception {
+                return server == null ? work.call() : server.writeResources(work);
+            }
         };
         task.setOnSucceeded(event -> {
             finishWrite();
             var result = task.getValue();
-            String message = "已" + action + " " + result.changed() + " 个" + kind;
+            String message = "已" + action + " " + result.changed() + " 个" + kind
+                    + (server != null && server.running() ? "，请重启服务器使更改生效" : "");
             if (result.failures().isEmpty()) notifications.post(message, Notifications.Kind.SUCCESS);
             else {
                 var errors = result.failures().stream().limit(10).map(error ->

@@ -46,6 +46,13 @@ public final class GameCrashReport {
 
     public static GameCrashReport collect(Path root, Path gameDirectory, Instance instance, Path launcherData,
                                           List<String> output, MicrosoftLogin.Session microsoft, Yggdrasil.Session thirdParty) {
+        return collect(root, gameDirectory, instance, launcherData, output, microsoft, thirdParty,
+                instance.directory().resolve(GameCrashWatch.OUTPUT).getParent());
+    }
+
+    public static GameCrashReport collect(Path root, Path gameDirectory, Instance instance, Path launcherData,
+                                          List<String> output, MicrosoftLogin.Session microsoft, Yggdrasil.Session thirdParty,
+                                          Path logs) {
         var credentials = new ArrayList<String>();
         if (microsoft != null) {
             credentials.add(microsoft.accessToken());
@@ -122,7 +129,6 @@ public final class GameCrashReport {
         for (var log : extraLogs) files.putIfAbsent(log.name(), log.text());
         addReportFile(files, instance.directory().resolve(instance.id() + ".json"), instance.id() + ".json", null);
         addReportFile(files, launcherData.resolve("launcher.log"), "PCL-NT 启动器日志.txt", null);
-        var logs = instance.directory().resolve("logs");
         for (String extension : List.of("bat", "sh")) {
             addReportFile(files, logs.resolve("pcl-nt-launch." + extension), "启动脚本." + extension, now);
         }

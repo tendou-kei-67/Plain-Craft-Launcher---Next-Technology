@@ -1,5 +1,5 @@
 <component name="ProjectRunConfigurationManager">
-  <configuration default="false" name="Package JARs (all platforms)" type="MavenRunConfiguration" factoryName="Maven">
+  <configuration default="false" name="Package EXE, DMG and JAR (all platforms)" type="MavenRunConfiguration" factoryName="Maven">
     <MavenSettings>
       <option name="myRunnerParameters">
         <MavenRunnerParameters>

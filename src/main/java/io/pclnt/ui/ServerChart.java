@@ -28,7 +28,9 @@ final class ServerChart {
     private final List<Sample> samples=new ArrayList<>();
     private long lastDraw;
     private Sample displayed;
+    private ServerData.State displayedState;
     private int revision;
+    private int currentMask,currentSeconds,currentInterval;
 
     ServerChart(ServerData data,StackPane plot,HBox legend,Label range) {
         this.data=data;
@@ -93,6 +95,7 @@ final class ServerChart {
         int current=++revision;
         long end=System.currentTimeMillis();
         int seconds=metrics.seconds();
+        currentMask=metrics.mask();currentSeconds=seconds;currentInterval=metrics.interval();
         range.setText("最近 "+(seconds==60?"60 秒":seconds%3600==0?seconds/3600+" 小时":seconds/60+" 分钟"));
         for(int i=0;i<5;i++) dots[i].setOpacity((metrics.mask() & 1<<i)!=0?1:.25);
         Thread.startVirtualThread(()->{
@@ -119,11 +122,15 @@ final class ServerChart {
     }
 
     void update() {
+        if(currentMask!=metrics.mask()||currentSeconds!=metrics.seconds()||currentInterval!=metrics.interval()){
+            reload();return;
+        }
         var last=metrics.latest;
         long now=System.currentTimeMillis();
         boolean fresh=last!=null && (samples.isEmpty()||samples.getLast().time()<last.time());
         if (fresh) samples.addLast(last);
-        if(!fresh && last==displayed && now-lastDraw<metrics.interval()*1000L-100)return;
+        if(!fresh && last==displayed && displayedState==data.state.get() && now-lastDraw<metrics.interval()*1000L-100)return;
+        displayedState=data.state.get();
         displayed=last;
         lastDraw=now;
         samples.subList(0,lowerBound(now-metrics.seconds()*1000L)).clear();
@@ -190,7 +197,7 @@ final class ServerChart {
         g.fillText("现在",w,h+13);
         if(samples.isEmpty()) {
             g.setTextAlign(TextAlignment.CENTER); g.setFont(Font.font(12));
-            g.fillText(metrics.started==0?"启动服务器后显示实时负载":"正在采集数据…",w/2,h/2+4);
+            g.fillText(data.state.get()==ServerData.State.OFF?"启动服务器后显示实时负载":"正在采集数据…",w/2,h/2+4);
         }
     }
 

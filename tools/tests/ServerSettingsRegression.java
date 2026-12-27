@@ -82,6 +82,8 @@ public class ServerSettingsRegression {
         var frame = fx(BorderPane::new);
         var alerts = fx(()->new ServerAlerts(config,new Notifications(frame,new Button())));
         var history = fx(()->((ScrollPane)frame.lookup(".notification-scroll")).getContent());
+        var opened = new ArrayList<ServerAlerts.Target>();
+        alerts.onOpen(opened::add);
         try {
             alerts.exit("s","A",0,true);
             alerts.exit("s","B",0,false);
@@ -90,6 +92,28 @@ public class ServerSettingsRegression {
             config.setProperty("crash","false");
             alerts.exit("s","D",1,false);
             check(fx(()->history.lookupAll(".notification-entry").size())==2,"disabled alert");
+            for (String host : List.of("cpu","memory")) {
+                check(ServerAlerts.target("a",host).equals(new ServerAlerts.Target("",ServerAlerts.Destination.LIST)),host);
+            }
+            for (String failure : List.of("errors","unexpected","crash"))
+                check(ServerAlerts.target("a",failure).destination()==ServerAlerts.Destination.CONSOLE,failure);
+            check(ServerAlerts.target("a","players").destination()==ServerAlerts.Destination.PLAYERS,"players");
+            check(ServerAlerts.target("a","lag").destination()==ServerAlerts.Destination.LOAD,"lag");
+            config.setProperty("normal","true");
+            alerts.started("first","相同名称");
+            alerts.started("second","相同名称");
+            fx(()->{
+                var entries = ((VBox)history).getChildren();
+                for (int i : List.of(1,0,2)) {
+                    entries.get(i).fireEvent(new javafx.scene.input.MouseEvent(javafx.scene.input.MouseEvent.MOUSE_CLICKED,
+                            0,0,0,0,javafx.scene.input.MouseButton.PRIMARY,1,false,false,false,false,
+                            false,false,false,false,false,true,null));
+                }
+                check(opened.equals(List.of(new ServerAlerts.Target("first",ServerAlerts.Destination.INFO),
+                        new ServerAlerts.Target("second",ServerAlerts.Destination.INFO),
+                        new ServerAlerts.Target("s",ServerAlerts.Destination.CONSOLE))),"wrong server or destination "+opened);
+                return null;
+            });
         } finally { alerts.close(); }
     }
     @SuppressWarnings("unchecked")
@@ -113,8 +137,9 @@ public class ServerSettingsRegression {
             until(()->box("remoteEnabled")!=null);
             fx(()->{
                 check(!box("remoteEnabled").isSelected(),"default off");
-                for(String id:List.of("remotePort","remotePassword","applyRemote","copyAddress"))
+                for(String id:List.of("remotePort","remotePassword","applyRemote","copyAddress","allowHttp","webBackground"))
                     check(root.lookup("#"+id).isDisabled(),"lock "+id);
+                check(!box("allowHttp").isSelected() && box("allowHttp").getLayoutX()>box("remoteEnabled").getLayoutX(),"HTTP box position and default");
                 var level=(ComboBox<String>)root.lookup("#level");
                 check(level.getItems().equals(List.of("高","中","低","关闭","自定义")),"five levels");
                 level.setValue("高"); expected(ids.toArray(String[]::new));
@@ -137,6 +162,27 @@ public class ServerSettingsRegression {
                 return null;
             });
             click("确定"); click("取消");
+            var confirmed=new java.util.concurrent.atomic.AtomicBoolean();
+            Runnable warning=()->PclDialogs.delayedWarning(root,"确认关闭强制 HTTPS？","测试兼容模式",10,()->confirmed.set(true));
+            Platform.runLater(warning);
+            click("取消");
+            check(!confirmed.get(),"cancel countdown");
+            long start=System.nanoTime();
+            Platform.runLater(warning);
+            until(()->dialog("取消")!=null);
+            fx(()->{
+                check(dialog("确定")==null,"initial countdown");
+                root.fireEvent(new javafx.scene.input.KeyEvent(javafx.scene.input.KeyEvent.KEY_PRESSED,"","",
+                        javafx.scene.input.KeyCode.ENTER,false,false,false,false));
+                return null;
+            });
+            Thread.sleep(8000);
+            check(!confirmed.get()&&fx(()->dialog("取消")!=null && dialog("确定")==null),"enter cannot bypass countdown");
+            until(()->dialog("确定")!=null);
+            check(System.nanoTime()-start>=TimeUnit.SECONDS.toNanos(10),"wait ten seconds");
+            click("确定");
+            check(confirmed.get(),"explicit confirmation");
+            System.out.println("HTTP checkbox, cancellation, Enter lock and ten-second confirmation OK");
             fx(()->{
                 check(!box("remoteEnabled").isSelected() && root.lookup("#remotePort").isDisabled(),"cancelled");
                 page.dispose(); load(dir); return null;

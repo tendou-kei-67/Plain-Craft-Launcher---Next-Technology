@@ -14,6 +14,9 @@ import javafx.concurrent.WorkerStateEvent;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
+import javafx.scene.effect.*;
+import javafx.scene.paint.*;
+import javafx.scene.layout.Region;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.ProgressBar;
@@ -53,12 +56,23 @@ final class TaskMonitor {
                 metric("磁盘使用量", disk), metric("剩余文件", remaining), metric("剩余线程", threads));
         stats.getStyleClass().add("task-stats");
         stats.setAlignment(Pos.CENTER);
-        var right = new BorderPane(content(cards));
         total.setMaxWidth(Double.MAX_VALUE);
         total.setAccessibleText("总进度");
         var footer = new VBox(5, summary, total);
         footer.getStyleClass().add("task-footer");
-        right.setBottom(footer);
+        footer.setMaxHeight(Region.USE_PREF_SIZE);
+        var clearance = new Region();
+        clearance.minHeightProperty().bind(footer.heightProperty());
+        var scroll = content(cards, clearance);
+        // Scroll through the glass, but never click a hidden cancel/delete button.
+        footer.addEventFilter(javafx.scene.input.ScrollEvent.ANY,event->{
+            scroll.fireEvent(event.copyFor(scroll,scroll));
+            event.consume();
+        });
+        var right = new StackPane(scroll,footer);
+        right.getProperties().put(javafx.scene.control.ScrollPane.class,scroll);
+        StackPane.setAlignment(footer,Pos.BOTTOM_CENTER);
+        frost(scroll,footer);
         view = section(stats, right);
         cards.getChildren().add(PclCard.fixed("暂无任务"));
         sampler = new Timeline(new KeyFrame(Duration.millis(350), event -> refresh()));
@@ -69,6 +83,40 @@ final class TaskMonitor {
     }
 
     Node view() { return view; }
+
+    // Keep the footer sharp. Prism only needs to blur the masked bottom strip.
+    private static void frost(javafx.scene.control.ScrollPane scroll, Region footer) {
+        var mask = new ColorInput();
+        mask.widthProperty().bind(scroll.widthProperty().subtract(7));
+        // Extend by more than the kernel radius so the last few pixels cannot bleed through.
+        mask.heightProperty().bind(footer.heightProperty().add(72));
+        mask.yProperty().bind(scroll.heightProperty().subtract(footer.heightProperty()).subtract(48));
+        var clip = new javafx.scene.shape.Rectangle();
+        clip.widthProperty().bind(scroll.widthProperty());
+        clip.heightProperty().bind(scroll.heightProperty());
+        scroll.setClip(clip);
+        var dark = ThemeMode.observeDark(scroll);
+        Runnable tint = () -> {
+            var base = dark.get() ? Color.web("#292b30") : Color.web("#f4f7fb");
+            mask.setPaint(new LinearGradient(0,0,0,1,true,CycleMethod.NO_CYCLE,
+                    new Stop(0,Color.TRANSPARENT), new Stop(.19,base.deriveColor(0,1,1,.26)),
+                    new Stop(.42,base), new Stop(1,base)));
+        };
+        dark.addListener(o->tint.run());
+        tint.run();
+        var blur = new GaussianBlur(15);
+        blur.setInput(new Blend(BlendMode.SRC_ATOP,mask,null));
+        var composite = new Blend(BlendMode.SRC_OVER,null,blur);
+        Runnable refresh = () -> {
+            double extent = Math.max(0,scroll.getContent().getLayoutBounds().getHeight()-scroll.getViewportBounds().getHeight());
+            double remaining = extent*(1-scroll.getVvalue());
+            composite.setOpacity(Math.clamp(remaining/32,0,1));
+            scroll.setEffect(remaining>0.5 ? composite : null);
+        };
+        scroll.vvalueProperty().addListener(o->refresh.run());
+        scroll.viewportBoundsProperty().addListener(o->refresh.run());
+        scroll.getContent().layoutBoundsProperty().addListener(o->refresh.run());
+    }
 
     FloatingDiscButton floating(Runnable open, SimpleBooleanProperty onTaskPage) {
         var tasksVisible = options.visible(AppearanceOptions.TOOLS_TASKS);
@@ -310,18 +358,27 @@ final class TaskMonitor {
                     value.setAlignment(Pos.TOP_CENTER);
                     if (step.progress() >= 1 || step.progress() < 0) {
                         boolean complete = step.progress() >= 1;
-                        var path = new javafx.scene.shape.SVGPath();
-                        // PageSpeedLeft uses these paths, with a 50 px marker column and 26 px rows.
-                        path.setContent(complete
-                                ? "M23.7501,33.25 L34.8334,44.3333 52.2499,22.1668 56.9999,26.9168 34.8334,53.8333 19.0001,38 Z"
-                                : "M5,0 a5,5 360 1 0 0,0.0001 m15,0 a5,5 360 1 0 0,0.0001 m15,0 a5,5 360 1 0 0,0.0001 Z");
-                        var bounds = path.getLayoutBounds();
-                        path.getTransforms().add(new javafx.scene.transform.Scale(
-                                (complete ? 15 : 18) / bounds.getWidth(), (complete ? 16 : 6) / bounds.getHeight()));
-                        path.fillProperty().bind(value.textFillProperty());
-                        value.setGraphic(new javafx.scene.Group(path));
+                        var graphic = new javafx.scene.Group();
+                        if (complete) {
+                            var path = new javafx.scene.shape.SVGPath();
+                            path.setContent("M23.7501,33.25 L34.8334,44.3333 52.2499,22.1668 56.9999,26.9168 34.8334,53.8333 19.0001,38 Z");
+                            var bounds = path.getLayoutBounds();
+                            // PageSpeedLeft uses Stretch="Uniform" inside a 15 × 16 slot.
+                            double scale = Math.min(15 / bounds.getWidth(), 16 / bounds.getHeight());
+                            path.getTransforms().add(new javafx.scene.transform.Scale(scale, scale));
+                            path.fillProperty().bind(value.textFillProperty());
+                            graphic.getChildren().add(path);
+                        } else {
+                            // Keep the 18 px span and the same vertical center without stretching the dots.
+                            for (int i = 0; i < 3; i++) {
+                                var dot = new javafx.scene.shape.Circle(2 + i * 7, 2, 2);
+                                dot.fillProperty().bind(value.textFillProperty());
+                                graphic.getChildren().add(dot);
+                            }
+                        }
+                        value.setGraphic(graphic);
                         value.setContentDisplay(javafx.scene.control.ContentDisplay.GRAPHIC_ONLY);
-                        value.setPadding(new Insets(complete ? 3 : 7, 0, 0, 0));
+                        value.setPadding(new Insets(complete ? 3 : 8, 0, 0, 0));
                     }
                     var description = label(step.title(), "task-stage-description");
                     description.setMinWidth(0);

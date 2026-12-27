@@ -167,12 +167,12 @@ final class InstanceResourcesPage {
         var management = PclCard.fixed("管理", actions);
         Node page;
         if (back == null) {
-            page = content(search, management, card);
+            page = content(PillSearch.wrap(search), management, card);
         } else {
             var heading = new HBox(8, TaskMonitor.iconButton("返回存档信息", "lucide/arrow-left", 16, back),
                     label(instance.getFileName() + " · 数据包", "card-title"));
             heading.setAlignment(Pos.CENTER_LEFT);
-            page = content(heading, search, management, card);
+            page = content(heading, PillSearch.wrap(search), management, card);
         }
         if (datapackSelection == null) return page;
         var view = new BorderPane(page);

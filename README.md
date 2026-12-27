@@ -4,6 +4,12 @@ Plain Craft Launcher - New Technology。项目根目录是独立的 JavaFX 制�
 
 界面沿用原版 PCL2 的主题和 PCL-CE 的深色及天空蓝配色。联机页已接入 EasyTier，独立开服页仍在开发中。
 
+## 关于 Claude 的使用
+
+PCL-NT 抵制使用 Anthropic 的 Claude。我们不接受使用 Claude 生成、修改或审查的贡献。请勿将本项目的代码、文档或其他材料提交给 Claude，也请勿将其用于 Claude 的训练、微调或评测。
+
+详见[贡献指南](CONTRIBUTING.md)。上述投稿规则仅适用于本仓库的贡献接收流程。对其他使用者的请求为自愿倡议，不改变 [GNU GPLv3](LICENSE) 授予的权利。
+
 ## 用 Scene Builder 设计开服页
 
 在 Windows 版 IDEA 的运行配置中选择 **Scene Builder - 开服** 并运行，或双击 `tools/open-server-designer.cmd`。这会打开源码目录里的 `src/main/resources/io/pclnt/ui/server.fxml`。脚本会查找项目所在盘的 `PCL-NT-Tools\SceneBuilder\SceneBuilder.exe` 和常见安装位置，也可以用环境变量 `SCENE_BUILDER_EXE` 指定可执行文件。其他平台可直接用 [Gluon Scene Builder](https://gluonhq.com/products/scene-builder/) 打开这个 FXML。
@@ -66,7 +72,7 @@ Plain Craft Launcher - New Technology。项目根目录是独立的 JavaFX 制�
 
 「设置 → 启动设置 → 高级选项 → Java 列表」和「版本设置 → 启动选项 → Java」可以直接指定 Java 可执行文件。显式指定的 Java 会被直接用于启动（即使其主版本高于游戏元数据要求，例如用 Java 21 运行 1.20.1），留空时才按版本要求自动匹配；如果指定的路径无效或主版本低于要求，启动时会给出明确的提示。
 
-启动器已内置微软登录的 Client ID，无需额外配置。如需更换为自己的 Azure 应用，可在启动前设置环境变量 `PCLNT_MICROSOFT_CLIENT_ID`（Azure 应用需允许公共客户端设备代码流）。注意：新建的 Azure 应用还需要通过 Mojang 的 [Minecraft Java App ID 审核](https://aka.ms/mce-reviewappid) 才能调用 Minecraft 登录接口；未获批准时 `login_with_xbox` 会返回 HTTP 403 `Invalid app registration`，此时启动器会显示审核提示和链接。如果 403 响应为 `The request is blocked`，则是当前 IP/代理被拦截，请关闭或更换 VPN、加速器节点后重试。（Bro还没来得及在开源代码中删Client ID）
+项目未内置微软登录的 Client ID。要使用微软登录，请在启动前将环境变量 `PCLNT_MICROSOFT_CLIENT_ID` 设为自己的 Azure 应用客户端 ID，并在该应用中允许公共客户端设备代码流。注意：新建的 Azure 应用还需要通过 Mojang 的 [Minecraft Java App ID 审核](https://aka.ms/mce-reviewappid) 才能调用 Minecraft 登录接口；未获批准时 `login_with_xbox` 会返回 HTTP 403 `Invalid app registration`，此时启动器会显示审核提示和链接。如果 403 响应为 `The request is blocked`，则是当前 IP/代理被拦截，请关闭或更换 VPN、加速器节点后重试。
 
 ## 在 IntelliJ IDEA 中打开
 
@@ -83,24 +89,29 @@ mvn javafx:run
 
 开发目标包括 Windows、macOS、Ubuntu/Debian 系 Linux 和 Arch 系 Linux。在 Linux 桌面运行 JavaFX 21 需要 GTK 3。JavaFX 的本机库由 Maven 按运行平台解析。
 
-## 打包为多平台 JAR
+## 打包桌面发布版
 
-在 IntelliJ IDEA 中以 Maven 项目打开 `pom.xml`，将 Maven Runner 的 JRE 设为项目的 JDK 21 或更新版本。在右上角的运行配置下拉框选择 **Package JARs (all platforms)** 并点击运行。产物写入 `dist/<版本>/`。Windows 使用系统自带的 PowerShell，macOS 和 Linux 上执行打包需要 PATH 中有 PowerShell 7 的 `pwsh`。
+在 IntelliJ IDEA 中将 Maven Runner 的 JRE 设为 JDK 21 或更新版本，运行 **Package EXE, DMG and JAR (all platforms)**。各平台的发布文件位于 `dist/<版本>/`。
 
-脚本会生成 Windows x64、macOS Intel、macOS Apple 芯片、Ubuntu/Debian x64、Arch Linux x64 和 Linux ARM64 的 JAR。两个 Linux x64 文件使用同一个构建，按发行版分别命名。每个 JAR 都包含启动器图标和对应架构的 JavaFX 本机库，文件管理器按系统的 JAR 文件关联显示图标。
+| 平台 | 发布文件 | 运行方式 |
+| --- | --- | --- |
+| Windows x64 | `*-windows-x64.exe` | 双击启动。程序从 JAVA_HOME、PATH 和常见安装目录查找 64 位 Java 21 或更新版本。 |
+| macOS Intel / Apple 芯片 | `*-macos-x64.dmg` / `*-macos-arm64.dmg` | 打开对应架构的镜像，把带图标的 PCL-NT.app 拖到“应用程序”。需要对应架构的 Java 21 或更新版本。当前构建未签名、未公证。 |
+| Ubuntu / Debian、Arch、Linux ARM64 | 对应架构的 `.jar` | 安装 Java 21 或更新版本及 GTK 3，执行 `java -jar 文件名.jar`。 |
 
-运行时使用对应架构的 Java 21 或更新版本。Linux 桌面还需要 GTK 3。以 Windows x64 为例：
+Linux 用户可以将 `PCL-NT.png`、`install-linux.sh` 和所选 JAR 放在同一目录，运行 `sh install-linux.sh 文件名.jar` 将启动器和图标安装到当前用户的应用菜单。安装后更新版本时再次运行即可。文件管理器中 JAR 的图标仍由桌面环境决定。
 
-```sh
-java -jar dist/0.0.1-Alpha1.5/PCL-NT-0.0.1-Alpha1.5-windows-x64.jar
-```
+Windows 和 macOS 的发布目录也保留同名 JAR，供整合包导出功能使用。发布到 GitHub Releases 时请一并上传这些 JAR。各平台均使用本机 Java，发布包不含 JRE。
 
-IDEA 的 **Package JAR (host)** 配置或 `mvn package` 可以单独构建当前平台，产物在 `target/`。也可以在 PowerShell 中指定脚本的构建目标：
+跨平台构建需要 PowerShell、Maven 和 JDK 21 或更新版本。Windows 可用系统自带的 PowerShell，macOS 和 Linux 请使用 PowerShell 7。制作 EXE 和 DMG 需要 Go 1.26 或更新版本，Windows x64 缺少 Go 时脚本会下载指定版本并校验 SHA-256，工具缓存在 `target/native-pack-tools`。首次构建需联网获取依赖。仅制作 Linux JAR 时无需 Go。
+
+也可以在 PowerShell 中选择目标平台。以下命令只制作 Windows x64 和 macOS Apple 芯片发布包，跳过源码归档。
 
 ```powershell
-& ./tools/package-multi-platform.ps1 -Platform linux-x64,macos-arm64 -NoSources
+& ./tools/package-multi-platform.ps1 -Platform windows-x64,macos-arm64 -NoSources
 ```
-（这段GPT给我写的，Bro还没学打包多版本🤯🤯🤯）
+
+IDEA 的 **Package JAR (host)** 或 `mvn package` 仍可单独构建当前平台的 JAR，输出到 `target/`。
 
 ## 更多&个性化
 

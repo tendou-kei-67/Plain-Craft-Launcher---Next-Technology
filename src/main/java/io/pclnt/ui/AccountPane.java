@@ -92,7 +92,7 @@ final class AccountPane {
                 Consumer<URI> openPage, java.util.function.BooleanSupplier gameRunning, OfficialSkin officialSkins) {
         this(transition, profiles, options, notifications, selectionChanged, openPage, gameRunning, officialSkins,
                 new Yggdrasil(), new MicrosoftLogin(System.getenv()
-                        .getOrDefault("PCLNT_MICROSOFT_CLIENT_ID", MicrosoftLogin.DEFAULT_CLIENT_ID)));
+                        .getOrDefault("PCLNT_MICROSOFT_CLIENT_ID", "")));
     }
 
     AccountPane(ViewTransition transition, PlayerProfiles profiles, AppearanceOptions options,
@@ -585,7 +585,7 @@ final class AccountPane {
         var back = button("返回", this::show);
         signIn.setOnAction(event -> {
             if (!microsoft.configured()) {
-                notifications.post("微软 Client ID 不存在（PCLNT_MICROSOFT_CLIENT_ID）。", Notifications.Kind.INFO);
+                notifications.post("请设置环境变量 PCLNT_MICROSOFT_CLIENT_ID 后重启启动器，再使用微软登录。", Notifications.Kind.INFO);
                 return;
             }
             signIn.setDisable(true);
@@ -1217,7 +1217,7 @@ final class AccountPane {
                 size / 16, size / 16, size * 7 / 8, size * 7 / 8);
     }
 
-    private static void drawProfileListHead(Canvas canvas, Image skin) {
+    static void drawProfileListHead(Canvas canvas, Image skin) {
         double width = canvas.getWidth(), height = canvas.getHeight();
         double scale = skin.getWidth() / 64;
         var graphics = canvas.getGraphicsContext2D();

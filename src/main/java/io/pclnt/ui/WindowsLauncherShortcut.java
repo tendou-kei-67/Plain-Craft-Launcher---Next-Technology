@@ -21,7 +21,7 @@ final class WindowsLauncherShortcut {
             $shell = New-Object -ComObject WScript.Shell
             $link = $shell.CreateShortcut($env:PCLNT_LINK_FILE)
             $link.TargetPath = $env:PCLNT_LINK_JAVA
-            $link.Arguments = '-jar "' + $env:PCLNT_LINK_JAR + '"'
+            $link.Arguments = $env:PCLNT_LINK_ARGS
             $link.WorkingDirectory = $env:PCLNT_LINK_WORKING_DIR
             $link.IconLocation = $env:PCLNT_LINK_ICON + ',0'
             $link.Description = 'PCL-NT'
@@ -39,6 +39,10 @@ final class WindowsLauncherShortcut {
     static Locations locations() throws IOException {
         var shell = Native.load("shell32", Shell.class);
         return new Locations(folder(shell, DESKTOP).resolve(NAME), folder(shell, PROGRAMS).resolve(NAME));
+    }
+
+    static Path startupFile() throws IOException {
+        return folder(Native.load("shell32",Shell.class),0x07).resolve("PCL-NT Startup.lnk");
     }
 
     private static Path folder(Shell shell, int id) throws IOException {
@@ -59,6 +63,11 @@ final class WindowsLauncherShortcut {
         if (!Files.isRegularFile(jar)) {
             throw new IOException("请从打包后的 JAR 启动 PCL-NT，再创建快捷方式");
         }
+        create(destination,dataDirectory,jar.getParent(),"-jar \""+jar+"\"");
+    }
+
+    static void create(Path destination, Path dataDirectory, Path workingDirectory, String arguments)
+            throws IOException, InterruptedException {
         var java = Path.of(System.getProperty("java.home"), "bin", "javaw.exe");
         if (!Files.isRegularFile(java)) throw new IOException("找不到 javaw.exe");
         Files.createDirectories(dataDirectory);
@@ -78,8 +87,8 @@ final class WindowsLauncherShortcut {
             var environment = command.environment();
             environment.put("PCLNT_LINK_FILE", staged.toString());
             environment.put("PCLNT_LINK_JAVA", java.toString());
-            environment.put("PCLNT_LINK_JAR", jar.toString());
-            environment.put("PCLNT_LINK_WORKING_DIR", jar.getParent().toString());
+            environment.put("PCLNT_LINK_ARGS", arguments);
+            environment.put("PCLNT_LINK_WORKING_DIR", workingDirectory.toString());
             environment.put("PCLNT_LINK_ICON", icon.toString());
             Process process = command.start();
             try {

@@ -1,6 +1,7 @@
 package io.pclnt.ui;
 
 import io.pclnt.LauncherApp;
+import io.pclnt.minecraft.LauncherRelease;
 import java.util.ResourceBundle;
 import javafx.application.HostServices;
 import javafx.geometry.Pos;
@@ -9,6 +10,7 @@ import javafx.scene.control.Label;
 import javafx.scene.image.ImageView;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import javafx.scene.shape.Circle;
 
@@ -20,8 +22,15 @@ final class AboutPage {
         String version = ResourceBundle.getBundle("io.pclnt.build").getString("version");
 
         var maintainer = row("天童ケイ酱（PCL-NT 项目维护者/开发者）",
-                LauncherApp.FULL_NAME + " · " + version + "\n基于 PCL2启动器UI等内容 的第三方 JavaFX 重写项目。",
+                LauncherApp.FULL_NAME + " · " + version + "\n基于 PCL2与PCL-CE启动器的UI与功能等内容 的第三方 JavaFX 重写项目。",
                 "CH0335_noweapon_spr_07.png");
+        var repository = link("访问开源仓库", LauncherRelease.REPOSITORY_URL, links);
+        var sponsor = VanillaDownloadPage.button("赞助开发者",
+                () -> links.showDocument("https://ifdian.net/a/shittimchest"));
+        repository.setMinWidth(Region.USE_PREF_SIZE);
+        sponsor.setMinWidth(Region.USE_PREF_SIZE);
+        maintainer.setSpacing(8);
+        maintainer.getChildren().addAll(repository, sponsor);
 
         var originalDeveloper = row("龙腾猫跃", "Plain Craft Launcher 启动器的原作者", "ltcat.jpg");
         originalDeveloper.getChildren().add(link("赞助原版 PCL开发者", "https://meloong.com/afd/a/LTCat", links));

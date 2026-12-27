@@ -5,6 +5,7 @@ import com.sun.jna.Pointer;
 import com.sun.jna.WString;
 import com.sun.jna.ptr.IntByReference;
 import com.sun.jna.win32.StdCallLibrary;
+import java.nio.file.Path;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
@@ -43,6 +44,18 @@ final class GameWindowTitle {
         return find(process) != null;
     }
 
+    private static boolean ownsWindow(Process process, long pid) {
+        if (pid == process.pid()) return true;
+        // Oracle javapath can keep the launched process alive as a shim while
+        // its direct Java child owns the game window. Never match by title alone.
+        return ProcessHandle.of(pid)
+                .filter(child -> child.parent().filter(process.toHandle()::equals).isPresent())
+                .flatMap(child -> child.info().command())
+                .map(command -> Path.of(command).getFileName().toString())
+                .filter(name -> name.equalsIgnoreCase("javaw.exe") || name.equalsIgnoreCase("java.exe"))
+                .isPresent();
+    }
+
     private static Window find(Process process) {
         var user = NativeWindows.USER;
         var owner = new IntByReference();
@@ -50,10 +63,11 @@ final class GameWindowTitle {
         var found = new Window[1];
         user.EnumWindows((handle, data) -> {
             if (!process.isAlive()) return false;
-            if (!user.IsWindowVisible(handle) || user.GetWindowThreadProcessId(handle, owner) == 0
-                    || Integer.toUnsignedLong(owner.getValue()) != process.pid()) return true;
+            if (!user.IsWindowVisible(handle)) return true;
             int length = user.GetClassNameW(handle, buffer, buffer.length);
             if (!GAME_CLASSES.contains(new String(buffer, 0, length))) return true;
+            if (user.GetWindowThreadProcessId(handle, owner) == 0
+                    || !ownsWindow(process, Integer.toUnsignedLong(owner.getValue()))) return true;
             length = user.GetWindowTextW(handle, buffer, buffer.length);
             String title = new String(buffer, 0, length);
             if (!handle.equals(RENAMED_WINDOWS.get(process)) && !GameWindowDetection.isGameTitle(title)) return true;

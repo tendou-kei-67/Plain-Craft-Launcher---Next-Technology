@@ -41,6 +41,10 @@ public final class PanelClient implements AutoCloseable {
     }
 
     private String request(String path, String form) throws Exception {
+        return new String(requestBytes(path, form), UTF_8);
+    }
+
+    private byte[] requestBytes(String path, String form) throws Exception {
         var req = HttpRequest.newBuilder(base.resolve("/api/" + path)).timeout(Duration.ofSeconds(14));
         if (token != null) req.header("Authorization", "Bearer " + token);
         if (form != null) req.header("Content-Type", "application/x-www-form-urlencoded")
@@ -52,8 +56,15 @@ public final class PanelClient implements AutoCloseable {
             if (res.statusCode() != 200) throw new IOException("远程请求失败（HTTP " + res.statusCode() + "）");
             var bytes = stream.readNBytes(1048577);
             if (bytes.length > 1048576) throw new IOException("远程列表过大");
-            return new String(bytes, UTF_8);
+            return bytes;
         }
+    }
+
+    public byte[] icon(String id) throws Exception {
+        if (!id.matches("[a-f0-9-]{36}")) throw new IOException("服务器标识无效");
+        var bytes = requestBytes("servers?icon=" + id, null);
+        // Older hosts return their JSON list for any query on this route.
+        return io.pclnt.minecraft.LocalServers.Server.validIcon(bytes) ? bytes : null;
     }
 
     public void login(String password) throws Exception {

@@ -49,6 +49,26 @@ public final class InstanceMaintenanceRegression {
             var stage = installer.stageInstance(root.resolve("stage"));
             var changed = instance(stage, "1.8.8", "{\"id\":\"1.8.8\",\"libraries\":[{\"name\":\"net.fabricmc:fabric-loader:0.1\"}]}");
             zip(VanillaInstaller.clientJar(changed), Map.of("test.txt", "new core"));
+            var validate = InstanceMaintenance.installNameValidator(installer);
+            for (String invalid : List.of("", " ", " test", "test ", "bad.", "..", "a;b", "a!b", "AUX",
+                    "COM0", "CLOCK$", "ab~1", "a:b", "a/b", "x".repeat(71), "OLD.CHILD")) {
+                check(!validate.apply(invalid).isEmpty(), "Accepted " + invalid);
+            }
+            var stagedChild = instance(stage, "loader", "{\"id\":\"loader\",\"inheritsFrom\":\"1.8.8\"}");
+            Files.writeString(Files.createDirectories(stagedChild.directory().resolve("mods")).resolve("example.jar"), "mod");
+            var custom = InstanceMaintenance.publishNew(installer, "我的整合包 1", stage, stagedChild, true);
+            check(custom.id().equals("我的整合包 1") && installer.installed().contains(custom), "Custom instance missing");
+            check(VanillaInstaller.readJson(custom.directory().resolve("我的整合包 1.json")).get("id").getAsString().equals(custom.id())
+                    && contents(custom.directory().resolve("我的整合包 1.jar"), "test.txt").equals("new core"), "Custom core paths");
+            check(installer.describe(custom).gameVersion().equals("1.8.8")
+                    && Files.exists(custom.directory().resolve("mods/example.jar")), "Game identity or mods lost");
+            check(Files.notExists(installer.root().resolve("versions/1.8.8")), "Extra base instance published");
+            try {
+                InstanceMaintenance.publishNew(installer, custom.id(), stage, changed, true);
+                throw new AssertionError("Duplicate installation allowed");
+            } catch (IOException expected) {
+                check(expected.getMessage().equals("不可与现有文件夹重名！"), "Wrong collision message");
+            }
             Files.writeString(Files.createDirectories(stage.root().resolve("libraries/example")).resolve("fixture.txt"), "library");
             InstanceMaintenance.replaceCore(installer, renamed, stage, changed, true);
             check(installer.describe(renamed).gameVersion().equals("1.8.8") && installer.describe(renamed).loaders().equals(List.of("Fabric")), "Published installation metadata");
@@ -56,7 +76,8 @@ public final class InstanceMaintenanceRegression {
             check(Files.readString(renamed.directory().resolve("saves/world/level.dat")).equals("save"), "World lost");
             check(Files.readString(renamed.directory().resolve("options.txt")).equals("settings"), "Settings lost");
             check(Files.readString(installer.root().resolve("libraries/example/fixture.txt")).equals("library"), "Libraries not transferred");
-            check(installer.instances().size() == 2, "Staging instance leaked into version list");
+            check(java.util.Set.copyOf(installer.instances()).equals(java.util.Set.of(renamed, dependent, custom)),
+                    "Staging instance leaked into version list");
 
             Files.delete(VanillaInstaller.clientJar(changed));
             try { InstanceMaintenance.replaceCore(installer, renamed, stage, changed, true); throw new AssertionError("Missing JAR accepted"); }

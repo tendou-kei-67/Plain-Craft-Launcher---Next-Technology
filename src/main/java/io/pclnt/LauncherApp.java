@@ -18,6 +18,7 @@ public final class LauncherApp extends Application {
 
     @Override
     public void start(Stage stage) throws IOException {
+        System.out.println("Hello World");
         var loader = new FXMLLoader(LauncherApp.class.getResource("/io/pclnt/ui/launcher.fxml"));
         var scene = new Scene(loader.load(), 900, 550, Color.TRANSPARENT);
         if (Font.getFamilies().contains("Microsoft YaHei UI")) {

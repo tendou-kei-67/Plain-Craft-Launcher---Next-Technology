@@ -70,12 +70,13 @@ final class CommunityFavoritesPage {
         query.setPromptText("搜索收藏夹内容");
         query.getStyleClass().add("account-input");
         query.setMaxWidth(Double.MAX_VALUE);
-        HBox.setHgrow(query, Priority.ALWAYS);
+        var search=PillSearch.wrap(query);
+        HBox.setHgrow(search, Priority.ALWAYS);
         folder.getStyleClass().add("account-input");
         folder.setAccessibleText("选择收藏夹");
         var manage = TaskMonitor.iconButton("管理收藏夹", "instance-settings", 16, () -> {});
         manage.setOnAction(event -> manage(manage));
-        var filters = new HBox(9, query, folder, manage);
+        var filters = new HBox(9, search, folder, manage);
         filters.setAlignment(Pos.CENTER_LEFT);
         actions = new HBox(10, button("取消选择", () -> { selected.clear(); render(); }),
                 button("分享所选资源", () -> share(List.copyOf(selected))),

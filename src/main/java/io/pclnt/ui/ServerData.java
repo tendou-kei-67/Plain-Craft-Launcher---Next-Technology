@@ -10,12 +10,21 @@ import java.util.regex.Pattern;
 
 /** Instance display metadata lives outside the game directory. Only explicit game options edit server.properties. */
 final class ServerData {
+    enum State {
+        OFF("未开启","关闭"), STARTING("启动中","正在启动"), RUNNING("运行中","开启"), STOPPING("停止中","正在关闭");
+
+        final String listText, detailText;
+        State(String listText,String detailText) { this.listText=listText; this.detailText=detailText; }
+    }
+    final javafx.beans.property.ObjectProperty<State> state=new javafx.beans.property.SimpleObjectProperty<>(State.OFF);
     final Server server;
     final Path root, config;
     final Properties options = new Properties();
     final ServerMetrics metrics;
-    int maxPlayers;
-    String motd;
+    ServerAdmin admin;
+    volatile int maxPlayers,configuredPort;
+    volatile String motd;
+    Runnable onConfig=()->{};
 
     ServerData(Server server, Path root) {
         this.server=server;
@@ -41,15 +50,33 @@ final class ServerData {
             catch(IOException | IllegalArgumentException e) { log(e); }
         }
         maxPlayers=number(values,"max-players",bedrock()?10:20,1,Integer.MAX_VALUE);
+        configuredPort=number(values,"server-port",server.port()>0?server.port():bedrock()?19132:25565,1,65535);
         motd=values.getProperty(motdKey(),server.description());
+        onConfig.run();
     }
 
-    boolean bedrock() { return server.type().equals("基岩版 BDS"); }
+    boolean bedrock() { return server.type().equals("基岩版 BDS") || server.type().equals("基岩版"); }
     String motdKey() { return bedrock()?"server-name":"motd"; }
     boolean javaServer() { return !bedrock() && !server.type().equals("PocketMine-MP"); }
+    String versionLabel() {
+        String version=metrics.version.isBlank()?"未识别":metrics.version;
+        return switch(server.type()) {
+            case "基岩版 BDS","基岩版","PocketMine-MP","Nukkit","PowerNukkitX" -> version+" · 基岩";
+            case "不可用" -> version;
+            default -> version+" · Java";
+        };
+    }
     String name() { return options.getProperty("name",server.name()); }
+    Path worldFolder() throws IOException {
+        return bedrock() ? ServerBackups.safe(server.directory(),"worlds") : server.directory();
+    }
+    Path world() throws IOException {
+        String name=configValues().getProperty("level-name",bedrock()?"Bedrock level":"world");
+        if(!validName(name)||name.startsWith("."))throw new IOException("存档名无效");
+        return ServerBackups.safe(worldFolder(),name);
+    }
     String address() { return options.getProperty("address","127.0.0.1:"+port()); }
-    int port() { return server.port()>0 ? server.port() : bedrock()?19132:25565; }
+    int port() { return configuredPort; }
 
     static String parseAddress(String value,int port) throws IOException {
         if (value.isBlank()) return "";
@@ -76,7 +103,7 @@ final class ServerData {
 
     int option(String key,int def,int min,int max) { return number(options,key,def,min,max); }
 
-    void save(Map<String,String> changes) throws IOException {
+    synchronized void save(Map<String,String> changes) throws IOException {
         var next=new Properties();
         next.putAll(options);
         changes.forEach((k,v)->{if(v.isBlank())next.remove(k);else next.setProperty(k,v);});
@@ -101,9 +128,27 @@ final class ServerData {
         if (key.equals("max-players")) {
             if(!value.matches("[1-9][0-9]{0,8}")) throw new IOException("人数必须为正整数");
         } else if (!key.equals(motdKey()) || !validMotd(value)) throw new IOException("无效的服务器配置");
+        writeConfig(Map.of(key,value));
+    }
+
+    Properties configValues() throws IOException {
+        Properties p=new Properties();
+        if(Files.isSymbolicLink(config))throw new IOException("不支持链接配置文件");
+        if(Files.exists(config))try(var in=Files.newBufferedReader(config)){p.load(in);}
+        return p;
+    }
+
+    synchronized void writeConfig(Map<String,String> changes)throws IOException {
         if(Files.isSymbolicLink(config) || !Files.isDirectory(server.directory())) throw new IOException("配置文件位置不可写");
         String old=Files.exists(config)?Files.readString(config):"";
         String sep=old.contains("\r\n")?"\r\n":"\n";
+        var lines=new ArrayList<>(old.lines().toList());
+        for(var entry:changes.entrySet())update(lines,entry.getKey(),entry.getValue());
+        replace(config,(String.join(sep,lines)+sep).getBytes(StandardCharsets.UTF_8));
+        reload();
+    }
+
+    private void update(List<String> lines,String key,String value) throws IOException {
         String encoded=value;
         if (!bedrock()) {
             var p=new Properties();
@@ -114,7 +159,6 @@ final class ServerData {
                     .findFirst().orElseThrow().substring(key.length()+1);
         }
         String replacement=key+"="+encoded;
-        var lines=new ArrayList<>(old.lines().toList());
         boolean found=false;
         for (int i=0;i<lines.size();i++) {
             if (!lines.get(i).matches("\\s*"+Pattern.quote(key)+"(?:\\s+.*|[=:].*|$)")) continue;
@@ -125,8 +169,6 @@ final class ServerData {
             found=true;
         }
         if (!found) lines.add(replacement);
-        replace(config,(String.join(sep,lines)+sep).getBytes(StandardCharsets.UTF_8));
-        reload();
     }
 
     private static boolean continued(String line) {
@@ -135,7 +177,7 @@ final class ServerData {
         return n%2==1;
     }
 
-    private static void replace(Path path,byte[] bytes) throws IOException {
+    static void replace(Path path,byte[] bytes) throws IOException {
         Path temp=Files.createTempFile(path.getParent(),".pclnt-",".tmp");
         try {
             Files.write(temp,bytes);

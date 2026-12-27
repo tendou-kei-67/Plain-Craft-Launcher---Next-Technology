@@ -19,6 +19,34 @@ public final class InstanceMaintenance {
         } catch (IOException error) { return false; }
     }
 
+    /** Snapshot directory names once per edit session, including folders with no valid version JSON. */
+    public static java.util.function.Function<String, String> installNameValidator(VanillaInstaller installer) {
+        var occupied = new TreeSet<String>(String.CASE_INSENSITIVE_ORDER);
+        var versions = installer.root().resolve("versions");
+        if (Files.exists(versions)) {
+            try (var entries = Files.list(versions)) {
+                entries.forEach(path -> occupied.add(path.getFileName().toString()));
+            } catch (IOException | java.io.UncheckedIOException failure) {
+                return name -> "无法检查版本文件夹：" + failure.getMessage();
+            }
+        }
+        return name -> installNameError(occupied, name);
+    }
+
+    private static String installNameError(Set<String> occupied, String name) {
+        if (name == null || name.isBlank()) return "输入内容不能为空！";
+        if (name.startsWith(" ")) return "文件夹名不能以空格开头！";
+        if (name.endsWith(" ")) return "文件夹名不能以空格结尾！";
+        if (name.length() > 70) return "文件夹名长度不能超过 70 个字符！";
+        if (name.endsWith(".")) return "文件夹名不能以小数点结尾！";
+        for (char c : name.toCharArray()) {
+            if ("<>:\"/\\|?*!;".indexOf(c) >= 0 || Character.isISOControl(c)) return "文件夹名不可包含 " + c + " 字符！";
+        }
+        if (!validName(name) || name.matches("(?i)CLOCK\\$|COM0|LPT0")) return "文件夹名不可为 " + name + "！";
+        if (name.matches(".{2,}~\\d.*")) return "文件夹名不能包含这一特殊格式！";
+        return occupied.contains(name) ? "不可与现有文件夹重名！" : "";
+    }
+
     public static Path checkedDirectory(VanillaInstaller installer, Instance instance) throws IOException {
         var directory = instance.directory().toAbsolutePath().normalize();
         var versions = installer.root().resolve("versions").toAbsolutePath().normalize();
@@ -155,6 +183,46 @@ public final class InstanceMaintenance {
             }
         }
         return Map.copyOf(result);
+    }
+
+    /** Publish a new standalone instance without renaming or rewriting an installed base or loader. */
+    public static Instance publishNew(VanillaInstaller destination, String name, VanillaInstaller staged,
+                                      Instance candidate, boolean isolated) throws IOException, InterruptedException {
+        String error = installNameValidator(destination).apply(name);
+        if (!error.isEmpty()) throw new IOException(error);
+        var target = destination.instance(name);
+        safeDirectory(target.directory().getParent());
+        var version = staged.launchVersion(candidate);
+        var prepared = new Instance(name, Files.createTempDirectory(staged.root(), "ready-"));
+        var profile = standalone(version, target);
+        // A standalone download already has a complete library list, including other platforms.
+        if (candidate.equals(version.client()) && !version.metadata().has("inheritsFrom")) {
+            var original = readJson(versionJson(candidate));
+            if (original.has("libraries") && !original.has("patches")) profile.add("libraries", original.get("libraries"));
+        }
+        Files.copy(clientJar(version.client()), clientJar(prepared));
+        publishVersion(prepared, profile);
+        copyTree(staged.root().resolve("libraries"), destination.root().resolve("libraries"));
+        var shared = new LinkedHashMap<Path, String>();
+        for (Path mods : List.of(candidate.directory().resolve("mods"), staged.root().resolve("mods"))) {
+            if (!Files.isDirectory(mods, NOFOLLOW_LINKS)) continue;
+            if (isolated) {
+                copyTree(mods, prepared.directory().resolve("mods"));
+            } else {
+                try (var files = Files.list(mods)) {
+                    for (var file : files.toList()) {
+                        if (Files.isRegularFile(file, NOFOLLOW_LINKS)) shared.put(file, fileHash(file, "SHA-1"));
+                    }
+                }
+            }
+        }
+        if (Thread.interrupted()) throw new InterruptedException();
+        publishOptiMods(staged.root(), destination.root().resolve("mods"), false, shared, Map.of(), () -> {
+            if (Thread.currentThread().isInterrupted()) throw new java.io.InterruptedIOException();
+            // No REPLACE_EXISTING: another installation may have won the race.
+            Files.move(prepared.directory(), target.directory());
+        });
+        return target;
     }
 
     public static void replaceCore(VanillaInstaller destination, Instance target, VanillaInstaller staged,

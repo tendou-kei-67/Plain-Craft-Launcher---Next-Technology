@@ -23,7 +23,7 @@ final class JavaPicker {
     private final Choice automatic;
     private List<JavaInstallations.Installation> installed = List.of();
     private boolean applying;
-    private boolean scanned;
+    private long scannedRevision = -1;
     private boolean busy;
 
     static javafx.scene.layout.HBox field(String title, String fallback, StringProperty preference, Supplier<Path> gameRoot) {
@@ -44,10 +44,10 @@ final class JavaPicker {
         });
         preference.addListener(ignored -> render());
         choices.sceneProperty().addListener((observable, previous, scene) -> {
-            if (scene != null && !scanned) scan();
+            if (scene != null && scannedRevision != JavaInstallations.revision()) scan();
         });
         choices.setOnShowing(event -> {
-            if (!scanned) scan();
+            if (scannedRevision != JavaInstallations.revision()) scan();
         });
         render();
     }
@@ -60,6 +60,7 @@ final class JavaPicker {
 
     private void scan() {
         if (busy) return;
+        long revision = JavaInstallations.revision();
         Path root = gameRoot.get();
         String selectedPath = preference.get();
         var task = new Task<List<JavaInstallations.Installation>>() {
@@ -79,7 +80,7 @@ final class JavaPicker {
         busy = true;
         task.setOnSucceeded(event -> {
             busy = false;
-            scanned = true;
+            scannedRevision = revision;
             installed = task.getValue();
             render();
         });

@@ -32,9 +32,33 @@ public final class GameLaunch {
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("yyyy/M/d");
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm:ss");
     private final VanillaInstaller installer;
+    private final int slot;
 
     public GameLaunch(VanillaInstaller installer) {
+        this(installer, 1);
+    }
+
+    private GameLaunch(VanillaInstaller installer, int slot) {
         this.installer = installer;
+        this.slot = slot;
+    }
+
+    // Reuse the first free slot, even when copies of the same instance exit out of order.
+    public GameLaunch forLaunch(Instance instance, List<Path> activeOutputs) {
+        var candidate = this;
+        while (activeOutputs.contains(candidate.outputLog(instance))) {
+            candidate = new GameLaunch(installer, candidate.slot + 1);
+        }
+        return candidate;
+    }
+
+    private Path slotDirectory(Path directory) {
+        return slot == 1 ? directory : directory.resolve("pcl-nt-" + slot);
+    }
+
+    public Path outputLog(Instance instance) {
+        var original = instance.directory().resolve(GameCrashWatch.OUTPUT);
+        return slotDirectory(original.getParent()).resolve(original.getFileName());
     }
 
     public static boolean validName(String name) {
@@ -170,7 +194,7 @@ public final class GameLaunch {
         }
         if (stockLaunchWrapper) required = 8;
         var root = installer.root();
-        var java = gameExecutable(javaExecutable(required, options.javaPath(), root, stockLaunchWrapper,
+        var java = gameExecutable(javaExecutable(required, options.javaPath(), installer, stockLaunchWrapper,
                 options.ignoreJavaCompatibility()), options.useJavaExe());
         var gameDirectory = installer.gameDirectory(instance, options.isolated());
         if (world != null) {
@@ -183,7 +207,7 @@ public final class GameLaunch {
                 throw new IOException("存档已移动或缺少 level.dat");
             }
         }
-        var natives = instance.directory().resolve("natives");
+        var natives = slotDirectory(instance.directory().resolve("natives"));
         var classpath = new LinkedHashSet<Path>();
         for (String entry : options.classpathHead().split(";")) {
             if (entry.isBlank()) continue;
@@ -346,7 +370,7 @@ public final class GameLaunch {
             writeScript(script, maskSession(command, token, uuid), gameDirectory);
             return null;
         }
-        Path logs = instance.directory().resolve("logs");
+        Path logs = outputLog(instance).getParent();
         Files.createDirectories(logs);
         if (options.preLaunchCommands().stream().anyMatch(hook -> !hook.command().isBlank())) {
             var now = LocalDateTime.now();
@@ -375,7 +399,7 @@ public final class GameLaunch {
             System.getLogger(GameLaunch.class.getName()).log(System.Logger.Level.DEBUG, "无法保存错误报告用的启动脚本", error);
         }
         var process = new ProcessBuilder(command).directory(gameDirectory.toFile()).redirectErrorStream(true)
-                .redirectOutput(instance.directory().resolve(GameCrashWatch.OUTPUT).toFile()).start();
+                .redirectOutput(outputLog(instance).toFile()).start();
         GameProcessPriority.apply(process, options.processPriority());
         if ("windows".equals(platform()) && (nativeMaximize || !options.windowTitle().isBlank())) {
             GameWindowTitle.watch(process, options.windowTitle().isBlank() ? null
@@ -689,6 +713,10 @@ public final class GameLaunch {
         return javaExecutable(required, "", null, false, false);
     }
 
+    static Path javaExecutable(int required, VanillaInstaller installer) throws IOException {
+        return javaExecutable(required, "", installer, false, false);
+    }
+
     static Path gameExecutable(Path java, boolean useJavaExe) {
         if (!"windows".equals(platform())) return java;
         var name = java.getFileName().toString();
@@ -698,7 +726,7 @@ public final class GameLaunch {
         return Files.isRegularFile(selected) && Files.isExecutable(selected) ? selected : java;
     }
 
-    private static Path javaExecutable(int required, String preferred, Path gameDirectory, boolean stockLaunchWrapper,
+    private static Path javaExecutable(int required, String preferred, VanillaInstaller installer, boolean stockLaunchWrapper,
                                        boolean ignoreCompatibility)
             throws IOException {
         String binary = "windows".equals(platform()) ? "java.exe" : "java";
@@ -758,9 +786,10 @@ public final class GameLaunch {
                 return candidate.toAbsolutePath();
             }
         }
-        for (var installation : JavaInstallations.scan(gameDirectory)) {
+        for (var installation : JavaInstallations.scan(installer == null ? null : installer.runtimes.gameRoot())) {
             if (installation.major() == required) return installation.executable();
         }
+        if (installer != null) return installer.runtimes.obtain(required);
         String reason = stockLaunchWrapper ? "此版本的 LaunchWrapper 需要 Java 8。" : "";
         throw new IOException(reason + "未找到 Java " + required + "。请在 设置 → 启动设置 或 版本设置 中选择 Java，"
                 + "或安装 Java " + required + " 后重试。");
@@ -802,6 +831,10 @@ public final class GameLaunch {
     static int javaMajor(Path executable) {
         int released = JavaInstallations.releaseVersion(executable);
         if (released > 0) return released;
+        return probeJavaMajor(executable);
+    }
+
+    static int probeJavaMajor(Path executable) {
         Process process = null;
         try {
             process = new ProcessBuilder(executable.toString(), "-version").redirectErrorStream(true).start();

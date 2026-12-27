@@ -15,6 +15,7 @@ public final class LocalServerProcess implements AutoCloseable {
     private static final boolean WINDOWS = java.io.File.separatorChar == '\\';
     private static final Pattern VERSION = Pattern.compile("^(\\d{1,2})\\.(\\d{1,2})(?:\\.(\\d{1,2}))?.*$");
     private final Server server;
+    private final java.util.Properties options=new java.util.Properties();
     private Process child;
     private boolean closed;
     private volatile boolean forced;
@@ -46,9 +47,13 @@ public final class LocalServerProcess implements AutoCloseable {
     public LocalServerProcess(Server server) {
         this.server = server;
     }
+    public LocalServerProcess(Server server, java.util.Properties settings) {
+        this(server);
+        options.putAll(settings);
+    }
 
     public Process start() throws IOException {
-        var args = new ArrayList<>(command(server));
+        var args = new ArrayList<>(command(server,options));
         Path probe = null;
         if (!server.type().equals("基岩版 BDS") && !server.type().equals("PocketMine-MP")) {
             try {
@@ -76,6 +81,10 @@ public final class LocalServerProcess implements AutoCloseable {
     }
 
     static List<String> command(Server server) throws IOException {
+        return command(server,new java.util.Properties());
+    }
+
+    static List<String> command(Server server,java.util.Properties options) throws IOException {
         var root = server.directory();
         if (!Files.isDirectory(root)) throw new IOException("服务器目录不存在或不可访问");
         if (server.type().equals("基岩版 BDS")) {
@@ -90,14 +99,33 @@ public final class LocalServerProcess implements AutoCloseable {
             return List.of(Files.isExecutable(php) ? php.toString() : "php", phar.toString());
         }
         var entry = LocalServers.javaEntry(server, WINDOWS);
-        String java = javaExecutable(server.version()).toString();
+        String java = options.getProperty("java","");
+        if(java.isBlank())java=javaExecutable(server.version().isBlank()?options.getProperty("installedVersion",""):server.version()).toString();
+        else java=JavaInstallations.inspect(Path.of(java)).executable().toString();
         String relative = root.relativize(entry).toString();
-        if (relative.endsWith("_args.txt"))
-            return List.of(java, "-Xms512M", "-Xmx2G", "@" + relative);
-        return List.of(java, "-Xms512M", "-Xmx2G", "-jar", relative);
+        int max=Integer.parseInt(options.getProperty("heap","2048"));
+        int min=switch(options.getProperty("memory","elastic")){
+            case "fixed"->max;
+            case "custom"->Integer.parseInt(options.getProperty("initial","512"));
+            default->Math.min(512,max);
+        };
+        var result=new ArrayList<>(List.of(java,"-Xms"+min+"M","-Xmx"+(max%1024==0?max/1024+"G":max+"M")));
+        result.addAll(extraArgs(options.getProperty("jvm","")));
+        if(relative.endsWith("_args.txt"))result.add("@"+relative);
+        else result.addAll(List.of("-jar",relative));
+        if(Boolean.parseBoolean(options.getProperty("nogui","false")))result.add("-nogui");
+        return result;
     }
 
-    private static Path javaExecutable(String version) throws IOException {
+    public static List<String> extraArgs(String line)throws IOException {
+        if(line.isBlank())return List.of();
+        var args=List.of(line.strip().split("\\s+"));
+        for(String arg:args)if(!arg.matches("-XX:(?:[+-](?:UseG1GC|UseZGC|UseParallelGC|UseSerialGC|AlwaysPreTouch|UseStringDeduplication|DisableExplicitGC|UnlockExperimentalVMOptions|ParallelRefProcEnabled|PerfDisableSharedMem|UseNUMA|ZGenerational)|(?:MaxGCPauseMillis|G1[A-Za-z]+|InitiatingHeapOccupancyPercent|ParallelGCThreads|ConcGCThreads|MaxMetaspaceSize|MaxDirectMemorySize|MaxTenuringThreshold|SurvivorRatio|ActiveProcessorCount|ReservedCodeCacheSize)=[0-9]+[kKmMgG]?)|-Xss[0-9]+[kKmMgG]?|-D(?:file.encoding|user.language|user.country|user.timezone|java.net.preferIPv4Stack)=[A-Za-z0-9_./+-]+"))
+            throw new IOException("不支持的 JVM 参数："+arg+"。内存请用上方设置，支持 GC、线程和编码参数。");
+        return args;
+    }
+
+    static Path javaExecutable(String version) throws IOException {
         var current = Path.of(System.getProperty("java.home"), "bin", WINDOWS ? "java.exe" : "java");
         var match = VERSION.matcher(version);
         if (!match.matches()) return current;

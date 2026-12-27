@@ -13,6 +13,7 @@ import javafx.scene.shape.Rectangle;
 import javafx.util.Duration;
 
 final class CardHover {
+    static final javafx.css.PseudoClass ALERT_TARGET = javafx.css.PseudoClass.getPseudoClass("alert-target");
     private CardHover() {}
 
     static void install(Pane card, Label title) {
@@ -62,7 +63,7 @@ final class CardHover {
             }
             boolean translucent = pageHost.get() != null
                     && pageHost.get().getPseudoClassStates().contains(WindowAppearance.TRANSLUCENT);
-            boolean over = card.isHover();
+            boolean over = card.isHover() || card.getPseudoClassStates().contains(ALERT_TARGET);
             var shade = (over ? colors.shadow() : colors.ink()).deriveColor(0, 1, 1, over ? .4 : .07);
             motion.stop();
             var values = new java.util.ArrayList<KeyValue>();
@@ -98,6 +99,11 @@ final class CardHover {
             update.run();
         });
         card.hoverProperty().addListener(ignored -> update.run());
+        if (card.getStyleClass().contains("sd-card")) {
+            card.getPseudoClassStates().addListener((javafx.collections.SetChangeListener<javafx.css.PseudoClass>) change -> {
+                if (change.getElementAdded() == ALERT_TARGET || change.getElementRemoved() == ALERT_TARGET) update.run();
+            });
+        }
     }
 
     private static Rectangle installTint(Pane card, double radius) {

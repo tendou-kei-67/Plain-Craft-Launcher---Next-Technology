@@ -561,7 +561,7 @@ public final class CommunityResources {
             ids.forEach(keys::add);
             projects = get(MODRINTH + "projects?ids=" + encode(keys.toString()), false).getAsJsonArray();
         } else {
-            if (!canIdentifyCurseForge()) throw new IOException("CurseForge 需要配置 PCLNT_CURSEFORGE_API_KEY");
+            if (!canIdentifyCurseForge()) throw new IOException("由于CurseForge需要单独申请API，而我懒得申请☠️☠️☠️，然后你们只能用Modrinth了🤓（说真的Modrinth真的很好用喵~所以我根本没去申请啥API😂😂😂）  如果你想用这玩意的话请配置 PCLNT_CURSEFORGE_API_KEY");
             var data = new JsonObject();
             var values = new JsonArray();
             ids.stream().map(Long::parseLong).forEach(values::add);
@@ -713,7 +713,7 @@ public final class CommunityResources {
     record CurseFile(JsonObject metadata, File file) {}
 
     java.util.Map<Long, CurseFile> cursePackFiles(List<Long> ids) throws IOException, InterruptedException {
-        if (curseForgeKey.isBlank()) throw new IOException("CurseForge 需要配置 PCLNT_CURSEFORGE_API_KEY");
+        if (curseForgeKey.isBlank()) throw new IOException("由于CurseForge需要单独申请API，而我懒得申请☠️☠️☠️，然后你们只能用Modrinth了🤓（说真的Modrinth真的很好用喵~所以我根本没去申请啥API😂😂😂）  如果你想用这玩意的话请配置 PCLNT_CURSEFORGE_API_KEY");
         var result = new java.util.HashMap<Long, CurseFile>();
         var distinct = ids.stream().distinct().toList();
         for (int offset = 0; offset < distinct.size(); offset += 50) {
@@ -860,7 +860,7 @@ public final class CommunityResources {
             return data;
         }
         var request = request(URI.create(url)).timeout(Duration.ofSeconds(25));
-        if (curseForgeKey.isBlank()) throw new IOException("CurseForge 需要配置 PCLNT_CURSEFORGE_API_KEY");
+        if (curseForgeKey.isBlank()) throw new IOException("由于CurseForge需要单独申请API，而我懒得申请☠️☠️☠️，然后你们只能用Modrinth了🤓（说真的Modrinth真的很好用喵~所以我根本没去申请啥API😂😂😂）  如果你想用这玩意的话请配置 PCLNT_CURSEFORGE_API_KEY");
         request.header("x-api-key", curseForgeKey);
         var response = curseForgeClient.send(request.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
         if (response.statusCode() != 200) throw new IOException("资源平台请求失败（HTTP " + response.statusCode() + "）");
