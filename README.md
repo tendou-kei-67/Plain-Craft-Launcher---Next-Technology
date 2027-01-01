@@ -1,28 +1,14 @@
 # PCL-NT
 
-Plain Craft Launcher - New Technology。项目根目录是独立的 JavaFX 制作的Minecraft启动器工程，GUI和功能参考原版Plain Craft Launcher 2启动器以及PCL Community Edition启动器
+Plain Craft Launcher - Next Technology。项目根目录是独立的 JavaFX 制作的Minecraft启动器工程，GUI和功能参考原版Plain Craft Launcher 2启动器以及PCL Community Edition启动器
 
-界面沿用原版 PCL2 的主题和 PCL-CE 的深色及天空蓝配色。联机页已接入 EasyTier，独立开服页仍在开发中。
+界面沿用原版 PCL2 的主题和 PCL-CE 的深色及天空蓝配色。联机页已接入 EasyTier，独立开服页已完成大部分开发。
 
 ## 关于 Claude 的使用
 
 PCL-NT 抵制使用 Anthropic 的 Claude。我们不接受使用 Claude 生成、修改或审查的贡献。请勿将本项目的代码、文档或其他材料提交给 Claude，也请勿将其用于 Claude 的训练、微调或评测。
 
 详见[贡献指南](CONTRIBUTING.md)。上述投稿规则仅适用于本仓库的贡献接收流程。对其他使用者的请求为自愿倡议，不改变 [GNU GPLv3](LICENSE) 授予的权利。
-
-## 用 Scene Builder 设计开服页
-
-在 Windows 版 IDEA 的运行配置中选择 **Scene Builder - 开服** 并运行，或双击 `tools/open-server-designer.cmd`。这会打开源码目录里的 `src/main/resources/io/pclnt/ui/server.fxml`。脚本会查找项目所在盘的 `PCL-NT-Tools\SceneBuilder\SceneBuilder.exe` 和常见安装位置，也可以用环境变量 `SCENE_BUILDER_EXE` 指定可执行文件。其他平台可直接用 [Gluon Scene Builder](https://gluonhq.com/products/scene-builder/) 打开这个 FXML。
-
-项目脚本默认给 Scene Builder 21.0.0 加载[简体中文菜单和操作提示](tools/scene-builder-zh/README.md)。切换语言前请保存并退出已打开的 Scene Builder。运行 `tools\open-server-designer.cmd en` 可使用原版界面，其他版本自动使用原版。
-
-- 左上 **控件库** 可拖入控件，左下 **层级结构** 可调整层级和顺序。右侧 **检查器** 的 **Properties** 和 **Layout** 用于修改文字、宽高和边距。
-- 在 **预览 → 在窗口中预览** 查看效果，用 **Ctrl+S** 保存。请编辑源码目录里的文件，避免 Maven 构建覆盖 `target` 下的副本。
-- 颜色和样式在同目录的 `server.css` 中。需要接入逻辑的控件可在 **Code → fx:id** 填写唯一的英文标识，暂时留空 **On Action** 和 **Controller**。
-
-开服页已经接入本地服务器列表。点击「导入服务器」选择服务端根目录，启动器只登记绝对路径到数据目录的 `local-servers.json`，不会复制文件或运行服务端。点击列表项进入服务器详情，使用顶栏返回。
-
-在 IDEA 中运行 **Scene Builder - 服务器详情** 或 **Scene Builder - 开服设置** 可分别设计这两个页面。主模板的示例行来自 `server-row.fxml`，实际运行时按已导入目录填充。编辑时请保留现有 `fx:id`。「新建服务器」暂未接入。
 
 ## 服务器详情
 
@@ -68,11 +54,13 @@ PCL-NT 抵制使用 Anthropic 的 Claude。我们不接受使用 Claude 生成�
 
 本页参考 [PCL 2](https://github.com/Meloong-Git/PCL) 的 PageLinkMain 和 PageSetupLink，使用其联机图标及邀请码格式。PCL-NT 是独立的第三方项目。EasyTier 按 [LGPL-3.0](https://github.com/EasyTier/EasyTier/blob/v2.6.4/LICENSE) 发布，其二进制文件不随启动器 JAR 分发。另见 [EasyTier 隐私政策](https://easytier.cn/guide/privacy.html)。
 
+## Minecraf启动
+
 该启动器已经做完了原版PCL-2的启动逻辑，游戏也可以正常下载安装启动，支持PCL-CE同款的多账户切换，也支持正版微软登录、离线登录、常见第三方登录等方式启动游戏。默认目录下游戏文件保存在启动器数据目录下的 `.minecraft`，启动日志位于各版本目录的 `logs/pcl-nt-launch.log`。启动器按 Mojang 元数据查找所需的 Java 主版本。如未找到，可以在“版本设置”或者“设置”——“启动”页面中扫描并选择您的Java，然后重启新启动游戏。
 
 「设置 → 启动设置 → 高级选项 → Java 列表」和「版本设置 → 启动选项 → Java」可以直接指定 Java 可执行文件。显式指定的 Java 会被直接用于启动（即使其主版本高于游戏元数据要求，例如用 Java 21 运行 1.20.1），留空时才按版本要求自动匹配；如果指定的路径无效或主版本低于要求，启动时会给出明确的提示。
 
-项目未内置微软登录的 Client ID。要使用微软登录，请在启动前将环境变量 `PCLNT_MICROSOFT_CLIENT_ID` 设为自己的 Azure 应用客户端 ID，并在该应用中允许公共客户端设备代码流。注意：新建的 Azure 应用还需要通过 Mojang 的 [Minecraft Java App ID 审核](https://aka.ms/mce-reviewappid) 才能调用 Minecraft 登录接口；未获批准时 `login_with_xbox` 会返回 HTTP 403 `Invalid app registration`，此时启动器会显示审核提示和链接。如果 403 响应为 `The request is blocked`，则是当前 IP/代理被拦截，请关闭或更换 VPN、加速器节点后重试。
+Releases发布版中的启动器已内置微软登录的 Client ID，无需额外配置，公开的源码中不包含微软 ClientID，防止恶意使用。如需更换为自己的 Azure 应用，可在启动前设置环境变量 `PCLNT_MICROSOFT_CLIENT_ID`（Azure 应用需允许公共客户端设备代码流）。注意：新建的 Azure 应用还需要通过 Mojang 的 [Minecraft Java App ID 审核](https://aka.ms/mce-reviewappid) 才能调用 Minecraft 登录接口；未获批准时 `login_with_xbox` 会返回 HTTP 403 `Invalid app registration`，此时启动器会显示审核提示和链接。如果 403 响应为 `The request is blocked`，则是当前 IP/代理被拦截，请关闭或更换 VPN、加速器节点后重试。
 
 ## 在 IntelliJ IDEA 中打开
 
@@ -145,11 +133,11 @@ IDEA 的 **Package JAR (host)** 或 `mvn package` 仍可单独构建当前平台
 「更多」图标来自原版 `PageOtherLeft.xaml`，离线帮助来自 PCL 帮助库作者和贡献者编写的 `Resources/Help.zip`。如果本地有 `PCL-2/` 参考源码，可用 `powershell -ExecutionPolicy Bypass -File .\tools\import-more-assets.ps1` 更新这些资源。查看参考源码目录的 `LICENCE` 了解原版使用指南。*（回头Bro还得再写一份给PCl-NT换上，暂时先用PCL-2内置的顶一下）*
 
 ### 提示
-1.该启动器下载社区资源目前只支持Modrinth，CurseForge的API我准备Beta版快出的时候申请。  
-2.独立开服功能暂未完成。跨公网联机质量取决于节点可用性和双方的网络环境。
-3.主页预设有部分预设无法在本启动器使用。（因为部分主页预设会拒绝PCL-NT的连接请求）  
-4.无法使用“主题”功能，因为我还没想好怎么实现。  
-5.无法实现联网功能。（等我把服务器和网站调试完再整这些吧）
+1.该启动器下载社区资源目前只支持Modrinth，CurseForge的API我准备Beta版出之后的时候申请。  
+2.跨公网联机质量取决于节点可用性和双方的网络环境。  
+3.主页预设有部分预设无法在本启动器使用。（因为部分主页预设会拒绝PCL-NT的连接请求，且我们不能100%保证兼容PCL XAML）  
+4.“主题”功能暂时没有更多主题，因为我还没想好做点什么。  
+5.无法实现联网功能服务。（等我把服务器和网站调试完再整这些吧）
 
 ## 联系与赞助
 QQ交流群/反馈群/内测群：1041410415  
